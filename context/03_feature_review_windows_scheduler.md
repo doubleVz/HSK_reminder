@@ -1,0 +1,78 @@
+# 03. Core Feature Specification: Review Screen & Multi-Platform Trigger
+
+> **AI AGENT INSTRUCTION:** Giai đoạn hiện tại triển khai giao diện ôn tập trong `apps/desktop/src/features/review/` và bộ hẹn giờ chạy ngầm trong `apps/desktop/src-tauri/src/features/scheduler/`. Toàn bộ tính toán SRS và so khớp đáp án gọi từ `@hanzipop/core`.
+
+---
+
+## 1. Cơ chế kích hoạt theo khung giờ (Platform-Specific Triggers)
+
+### 1.1. Trên Windows (Giai đoạn 1 — Triển khai ngay)
+* **System Tray (`src-tauri/src/core/tray.rs`):**
+  * Khởi động cùng Windows với cờ `--minimized` (ẩn vào System Tray).
+  * Nhấn nút `X` trên cửa sổ sẽ ẩn về System Tray (không tắt tiến trình).
+  * Menu chuột phải Tray: `Ôn tập ngay bây giờ`, `Mở Dashboard`, `Tạm dừng nhắc nhở (1 giờ)`, `Cài đặt`, `Thoát ứng dụng`.
+* **Background Scheduler (`src-tauri/src/features/scheduler/service.rs`):**
+  * Chạy vòng lặp `tokio::spawn` kiểm tra mỗi **15 giây**.
+  * Kích hoạt khi: không bị pause/snooze + không có phiên ôn đang mở + thứ và `HH:MM` (Local Time) khớp `user_settings.schedule_times_json` + chưa trigger trong phút hiện tại + có từ đến hạn/từ mới cần học.
+  * **Auto-Popup:** Chuyển cửa sổ sang kích thước Focus (`560x640px`, giữa màn hình) -> `unminimize()` -> `show()` -> `set_always_on_top(device_pref.always_on_top)` -> `set_focus()` -> emit sự kiện `scheduler:trigger-review`.
+* **Auto-Close khi hoàn thành:**
+  * Khi trả lời đúng 100% thẻ trong phiên -> Hiện màn chúc mừng ngắn **1.5 giây** -> kích hoạt `syncEngine.syncNow()` chạy ngầm -> gọi command `window_complete_review_and_hide` để tắt `always_on_top` và ẩn cửa sổ về System Tray.
+
+### 1.2. Trên iOS & Android (Giai đoạn 2 — Chuẩn hóa sẵn hành vi)
+* Không dùng Auto-Popup đè ứng dụng khác (vi phạm chính sách Apple App Store & Google Play).
+* Khi nhận thay đổi `user_settings.schedule_times_json` từ Sync, ứng dụng Mobile tự động lập lịch **Local Repeating Notifications** (qua `expo-notifications`).
+* Khi người dùng chạm thông báo -> Mở thẳng màn hình Review qua Deep Link `hanzipop://review`. Khi hoàn thành phiên -> Tự động chạy `syncEngine.syncNow()` để Windows cập nhật ngay lập tức.
+
+---
+
+## 2. Đặc tả Màn hình Ôn tập chính (`apps/desktop/src/features/review/`)
+
+### 2.1. Bố cục giao diện (`FocusLayout`)
+```text
++-------------------------------------------------------+
+| [Tiến độ: 3 / 10 từ]  [======--------]   [Hoãn 10p]*  |
++-------------------------------------------------------+
+|                                                       |
+|                  +-----------------+                  |
+|                  |     学 习       |  <-- Hanzi 72px+ |
+|                  +-----------------+                  |
+|                                                       |
+|          [🔊 Nghe phát âm]   [HSK 1 • Bộ: Cơ bản]      |
+|                                                       |
+|   +-----------------------------------------------+   |
+|   | [Khu vực Hint 3 cấp độ - Ẩn mặc định]         |   |
+|   |  Cấp 1: xué xí                                |   |
+|   |  Cấp 2: 我每天学习中文 / h__ t__              |   |
+|   |  Cấp 3: Đáp án: học tập; học                  |   |
+|   +-----------------------------------------------+   |
+|                                                       |
+|   Nhập nghĩa tiếng Việt:                              |
+|   +-----------------------------------------------+   |
+|   |  [ Ô nhập liệu tự động focus...            ]  |   |
+|   +-----------------------------------------------+   |
+|                                                       |
+|   [💡 Gợi ý (Ctrl+H)]          [Kiểm tra (Enter)]     |
++-------------------------------------------------------+
+* Nút [Hoãn 10p] ẩn đi nếu Strict Mode đang bật.
+```
+
+### 2.2. Hệ thống Gợi ý 3 cấp độ & Phản hồi
+* **Cấp 0:** Chỉ hiện chữ Hán lớn (`Noto Sans SC`, `Microsoft YaHei`), tự phát âm tiếng Trung (`zh-CN`) nếu `auto_play_audio = true`.
+* **Cấp 1 (`Ctrl + H` lần 1):** Hiện Pinyin có dấu thanh + đọc lại phát âm.
+* **Cấp 2 (`Ctrl + H` lần 2):** Hiện câu ví dụ tiếng Trung + gợi ý che chữ tiếng Việt (`học tập` -> `h__ t__`).
+* **Cấp 3 (`Ctrl + H` lần 3):** Hiện toàn bộ đáp án và nghĩa câu ví dụ. Đánh dấu thẻ thất bại lượt này ($q = 1$), yêu cầu người dùng gõ lại đúng nghĩa rồi đẩy thẻ về cuối phiên.
+* **Khi nhấn `Enter`:**
+  * Dùng `matchVietnameseAnswer()` từ `@hanzipop/core`.
+  * **Đúng:** Viền xanh, tiếng "ting", hiện nhanh Pinyin + nghĩa đầy đủ trong 900ms (hoặc nhấn `Enter` qua ngay), gọi `calculateNextSrs()` từ `@hanzipop/core` và lưu vào SQLite + `sync_outbox`.
+  * **Sai:** Rung ô nhập, viền đỏ, bôi đen toàn bộ text để gõ lại ngay. Sai 2 lần liên tiếp tự mở Hint Cấp 1.
+
+### 2.3. Phím tắt bắt buộc (Windows)
+* `Enter`: Kiểm tra đáp án / Sang thẻ tiếp theo.
+* `Ctrl + H`: Mở bậc gợi ý tiếp theo.
+* `Ctrl + Space`: Nghe lại phát âm tiếng Trung.
+
+### 2.4. Chế độ Ôn tập theo bộ (`mode = 'deck_all'` qua `/review?deckId=...&returnTo=...`)
+* Kích hoạt thủ công từ nút **"Ôn tập theo bộ"** trên Dashboard (`DeckPracticePickerDialog`), ngay sau khi Import thành công (`FileImportTab`), hoặc trực tiếp trên từng bộ từ tại tab Quản lý (`DeckWordManagerTab`).
+* Dùng `buildDeckReviewQueue()` từ `@hanzipop/core` để ôn **toàn bộ 100% từ vựng đã import trong bộ từ đó** (không lọc theo `next_review_at`, quota ngày, `words_per_session`, hoặc cờ `is_active`).
+* Giao diện hiển thị nhãn **Ôn tập theo bộ: &lt;Tên bộ&gt;** và nút **Quay lại** thay cho nút **Hoãn 10p**.
+* Khi hoàn thành (hoặc bấm Quay lại), tự giải phóng trạng thái scheduler và điều hướng về màn hình trước (`returnTo`) thay vì ẩn cửa sổ xuống System Tray.
