@@ -1,5 +1,11 @@
-import { useState, type FormEvent, type ReactElement } from 'react';
-import { Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactElement,
+} from 'react';
+import { ImagePlus, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -13,6 +19,7 @@ import {
 import { Dialog } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
 import { buildDeckReviewRoute, ROUTES } from '@/shared/constants/routes';
+import { processAndResizeVocabImage } from '@/shared/utils/imageProcessor';
 import {
   useDecksQuery,
   useVocabItemsQuery,
@@ -37,10 +44,12 @@ interface WordFormState {
   exampleCn: string;
   exampleVi: string;
   hskLevel: string;
+  imageData: string | null;
 }
 
 export function DeckWordManagerTab(): ReactElement {
   const navigate = useNavigate();
+  const wordImageInputRef = useRef<HTMLInputElement>(null);
   const { data: decks = [], isLoading: decksLoading } = useDecksQuery();
   const [selectedDeckId, setSelectedDeckId] = useState<string>('');
   const [search, setSearch] = useState('');
@@ -78,6 +87,7 @@ export function DeckWordManagerTab(): ReactElement {
       exampleCn: '',
       exampleVi: '',
       hskLevel: '',
+      imageData: null,
     });
   };
 
@@ -93,7 +103,28 @@ export function DeckWordManagerTab(): ReactElement {
       exampleCn: item.exampleCn ?? '',
       exampleVi: item.exampleVi ?? '',
       hskLevel: item.hskLevel ? String(item.hskLevel) : '',
+      imageData: item.imageData ?? null,
     });
+  };
+
+  const handleWordImageUpload = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !editingForm) return;
+    setFormError(null);
+
+    try {
+      const processed = await processAndResizeVocabImage(file);
+      setEditingForm((prev) =>
+        prev ? { ...prev, imageData: processed.dataUrl } : prev,
+      );
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error ? err.message : 'Không thể xử lý ảnh đã chọn.',
+      );
+    }
   };
 
   const handleSaveWord = async (
@@ -121,6 +152,7 @@ export function DeckWordManagerTab(): ReactElement {
           parsedHsk !== null && parsedHsk >= 1 && parsedHsk <= 6
             ? parsedHsk
             : null,
+        imageData: editingForm.imageData,
       });
       setEditingForm(null);
     } catch (err: unknown) {
@@ -278,6 +310,7 @@ export function DeckWordManagerTab(): ReactElement {
               <thead className="border-b bg-muted/50 text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2">Chữ Hán</th>
+                  <th className="px-3 py-2">Ảnh</th>
                   <th className="px-3 py-2">Pinyin</th>
                   <th className="px-3 py-2">Nghĩa tiếng Việt</th>
                   <th className="px-3 py-2">Bộ từ</th>
@@ -289,7 +322,7 @@ export function DeckWordManagerTab(): ReactElement {
                 {vocabLoading ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-3 py-6 text-center text-muted-foreground"
                     >
                       Đang tải từ vựng...
@@ -298,7 +331,7 @@ export function DeckWordManagerTab(): ReactElement {
                 ) : items.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-3 py-6 text-center text-muted-foreground"
                     >
                       Không tìm thấy từ vựng phù hợp.
@@ -309,6 +342,17 @@ export function DeckWordManagerTab(): ReactElement {
                     <tr key={item.id}>
                       <td className="px-3 py-2 font-hanzi text-sm font-semibold">
                         {item.hanzi}
+                      </td>
+                      <td className="px-3 py-2">
+                        {item.imageData ? (
+                          <img
+                            src={item.imageData}
+                            alt={item.hanzi}
+                            className="h-8 w-11 rounded border object-cover"
+                          />
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         {item.pinyin || '—'}
@@ -500,6 +544,57 @@ export function DeckWordManagerTab(): ReactElement {
                 }
                 placeholder="Tôi học tiếng Trung mỗi ngày."
               />
+            </div>
+
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium">
+                    Ảnh minh họa (Tùy chọn — Tự động chuẩn hóa 400×300 px)
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Từ có ảnh sẽ có thêm lịch ôn tập hiển thị ảnh song song với lịch ôn từ.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => wordImageInputRef.current?.click()}
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {editingForm.imageData ? 'Đổi ảnh' : 'Chọn ảnh'}
+                  </Button>
+                  {editingForm.imageData && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setEditingForm({ ...editingForm, imageData: null })
+                      }
+                    >
+                      Xóa ảnh
+                    </Button>
+                  )}
+                  <input
+                    ref={wordImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleWordImageUpload(e)}
+                    className="hidden"
+                  />
+                </div>
+              </div>
+
+              {editingForm.imageData && (
+                <img
+                  src={editingForm.imageData}
+                  alt={editingForm.hanzi || 'Ảnh từ vựng'}
+                  className="aspect-[4/3] w-44 rounded-lg border object-cover"
+                />
+              )}
             </div>
 
             {formError && (

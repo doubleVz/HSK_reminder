@@ -8,8 +8,8 @@ import {
   saveCombinedSettings,
 } from '../services/settingsRepository';
 import type {
-  CombinedDesktopSettings,
   SaveCombinedSettingsPayload,
+  SaveCombinedSettingsResult,
 } from '../types/settings.types';
 
 export function useSettingsQuery() {
@@ -36,12 +36,18 @@ export function useSaveSettingsMutation() {
         return {
           ...payload,
           updatedAt: new Date().toISOString(),
-        } satisfies CombinedDesktopSettings;
+          adjustedSrsCount: 0,
+        } satisfies SaveCombinedSettingsResult;
       }
       return saveCombinedSettings(payload);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['review'] }),
+        queryClient.invalidateQueries({ queryKey: ['vocab'] }),
+      ]);
       void syncWithCloudNow();
     },
   });

@@ -118,6 +118,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
             ("example_cn", "TEXT"),
             ("example_vi", "TEXT"),
             ("hsk_level", "INTEGER"),
+            ("image_data", "TEXT"),
             ("created_at", "TEXT NOT NULL DEFAULT ''"),
             ("updated_at", "TEXT NOT NULL DEFAULT ''"),
             ("deleted_at", "TEXT"),
@@ -145,6 +146,13 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                     ("lapses", "INTEGER NOT NULL DEFAULT 0"),
                     ("next_review_at", "TEXT NOT NULL DEFAULT ''"),
                     ("last_reviewed_at", "TEXT"),
+                    ("image_status", "TEXT NOT NULL DEFAULT 'new'"),
+                    ("image_ease_factor", "REAL NOT NULL DEFAULT 2.5"),
+                    ("image_interval_days", "REAL NOT NULL DEFAULT 0"),
+                    ("image_repetitions", "INTEGER NOT NULL DEFAULT 0"),
+                    ("image_lapses", "INTEGER NOT NULL DEFAULT 0"),
+                    ("image_next_review_at", "TEXT"),
+                    ("image_last_reviewed_at", "TEXT"),
                     ("updated_at", "TEXT NOT NULL DEFAULT ''"),
                     ("deleted_at", "TEXT"),
                 ],
@@ -172,6 +180,13 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                     lapses INTEGER NOT NULL DEFAULT 0,
                     next_review_at TEXT NOT NULL,
                     last_reviewed_at TEXT,
+                    image_status TEXT NOT NULL DEFAULT 'new',
+                    image_ease_factor REAL NOT NULL DEFAULT 2.5,
+                    image_interval_days REAL NOT NULL DEFAULT 0,
+                    image_repetitions INTEGER NOT NULL DEFAULT 0,
+                    image_lapses INTEGER NOT NULL DEFAULT 0,
+                    image_next_review_at TEXT,
+                    image_last_reviewed_at TEXT,
                     updated_at TEXT NOT NULL,
                     deleted_at TEXT
                 );",
@@ -181,7 +196,10 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                 let copy_sql = format!(
                     "INSERT OR REPLACE INTO srs_progress_migrated (
                         vocab_id, user_id, status, ease_factor, interval_days,
-                        repetitions, lapses, next_review_at, last_reviewed_at, updated_at, deleted_at
+                        repetitions, lapses, next_review_at, last_reviewed_at,
+                        image_status, image_ease_factor, image_interval_days,
+                        image_repetitions, image_lapses, image_next_review_at, image_last_reviewed_at,
+                        updated_at, deleted_at
                     )
                     SELECT
                         CAST(vocab_id AS TEXT),
@@ -193,6 +211,13 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                         {lapses},
                         {next_review_at},
                         {last_reviewed_at},
+                        'new',
+                        2.5,
+                        0,
+                        0,
+                        0,
+                        {next_review_at},
+                        NULL,
                         {updated_at},
                         {deleted_at}
                     FROM srs_progress
@@ -226,6 +251,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
             ("vocab_id", "TEXT NOT NULL DEFAULT ''"),
             ("session_id", "TEXT NOT NULL DEFAULT ''"),
             ("device_id", "TEXT NOT NULL DEFAULT 'legacy-desktop'"),
+            ("card_mode", "TEXT NOT NULL DEFAULT 'word'"),
             ("quality", "INTEGER NOT NULL DEFAULT 0"),
             ("hint_level_used", "INTEGER NOT NULL DEFAULT 0"),
             ("response_time_ms", "INTEGER NOT NULL DEFAULT 0"),
@@ -250,6 +276,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                     ("schedule_days_json", "TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]'"),
                     ("words_per_session", "INTEGER NOT NULL DEFAULT 10"),
                     ("new_words_per_day", "INTEGER NOT NULL DEFAULT 15"),
+                    ("max_interval_days", "INTEGER NOT NULL DEFAULT 365"),
                     ("strict_mode", "INTEGER NOT NULL DEFAULT 0"),
                     ("ignore_vn_diacritics", "INTEGER NOT NULL DEFAULT 0"),
                     ("auto_play_audio", "INTEGER NOT NULL DEFAULT 1"),
@@ -274,6 +301,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                     schedule_days_json TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
                     words_per_session INTEGER NOT NULL DEFAULT 10,
                     new_words_per_day INTEGER NOT NULL DEFAULT 15,
+                    max_interval_days INTEGER NOT NULL DEFAULT 365,
                     strict_mode INTEGER NOT NULL DEFAULT 0,
                     ignore_vn_diacritics INTEGER NOT NULL DEFAULT 0,
                     auto_play_audio INTEGER NOT NULL DEFAULT 1,
@@ -284,7 +312,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
             let copy_sql = format!(
                 "INSERT OR REPLACE INTO user_settings_migrated (
                     user_id, schedule_times_json, schedule_days_json, words_per_session,
-                    new_words_per_day, strict_mode, ignore_vn_diacritics, auto_play_audio, updated_at
+                    new_words_per_day, max_interval_days, strict_mode, ignore_vn_diacritics, auto_play_audio, updated_at
                 )
                 SELECT
                     {user_id},
@@ -292,6 +320,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                     {schedule_days_json},
                     {words_per_session},
                     {new_words_per_day},
+                    {max_interval_days},
                     {strict_mode},
                     {ignore_vn_diacritics},
                     {auto_play_audio},
@@ -305,6 +334,7 @@ fn reconcile_legacy_tables(tx: &Transaction<'_>, now_iso: &str) -> AppResult<()>
                 schedule_days_json = select_col("schedule_days_json", "'[1,2,3,4,5,6,7]'"),
                 words_per_session = select_col("words_per_session", "10"),
                 new_words_per_day = select_col("new_words_per_day", "15"),
+                max_interval_days = select_col("max_interval_days", "365"),
                 strict_mode = select_col("strict_mode", "0"),
                 ignore_vn_diacritics = select_col("ignore_vn_diacritics", "0"),
                 auto_play_audio = select_col("auto_play_audio", "1"),

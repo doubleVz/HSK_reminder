@@ -240,32 +240,61 @@ pub fn load_schedule_and_due_count(app: &AppHandle) -> AppResult<(SchedulerSched
         };
 
         let due_count: i64 = conn.query_row(
-            "SELECT COUNT(*)
-             FROM srs_progress s
-             INNER JOIN vocabularies v ON v.id = s.vocab_id
-             INNER JOIN decks d ON d.id = v.deck_id
-             WHERE s.user_id = ?1
-               AND d.is_active = 1
-               AND d.deleted_at IS NULL
-               AND v.deleted_at IS NULL
-               AND s.deleted_at IS NULL
-               AND s.status != 'new'
-               AND s.next_review_at <= ?2",
+            "SELECT
+                (SELECT COUNT(*)
+                 FROM srs_progress s
+                 INNER JOIN vocabularies v ON v.id = s.vocab_id
+                 INNER JOIN decks d ON d.id = v.deck_id
+                 WHERE s.user_id = ?1
+                   AND d.is_active = 1
+                   AND d.deleted_at IS NULL
+                   AND v.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND s.status != 'new'
+                   AND s.next_review_at <= ?2)
+                +
+                (SELECT COUNT(*)
+                 FROM srs_progress s
+                 INNER JOIN vocabularies v ON v.id = s.vocab_id
+                 INNER JOIN decks d ON d.id = v.deck_id
+                 WHERE s.user_id = ?1
+                   AND d.is_active = 1
+                   AND d.deleted_at IS NULL
+                   AND v.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND v.image_data IS NOT NULL
+                   AND TRIM(v.image_data) != ''
+                   AND s.image_status != 'new'
+                   AND COALESCE(s.image_next_review_at, s.next_review_at) <= ?2)",
             params![user_id, now_iso],
             |row| row.get(0),
         )?;
 
         let total_new_count: i64 = conn.query_row(
-            "SELECT COUNT(*)
-             FROM srs_progress s
-             INNER JOIN vocabularies v ON v.id = s.vocab_id
-             INNER JOIN decks d ON d.id = v.deck_id
-             WHERE s.user_id = ?1
-               AND d.is_active = 1
-               AND d.deleted_at IS NULL
-               AND v.deleted_at IS NULL
-               AND s.deleted_at IS NULL
-               AND s.status = 'new'",
+            "SELECT
+                (SELECT COUNT(*)
+                 FROM srs_progress s
+                 INNER JOIN vocabularies v ON v.id = s.vocab_id
+                 INNER JOIN decks d ON d.id = v.deck_id
+                 WHERE s.user_id = ?1
+                   AND d.is_active = 1
+                   AND d.deleted_at IS NULL
+                   AND v.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND s.status = 'new')
+                +
+                (SELECT COUNT(*)
+                 FROM srs_progress s
+                 INNER JOIN vocabularies v ON v.id = s.vocab_id
+                 INNER JOIN decks d ON d.id = v.deck_id
+                 WHERE s.user_id = ?1
+                   AND d.is_active = 1
+                   AND d.deleted_at IS NULL
+                   AND v.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND v.image_data IS NOT NULL
+                   AND TRIM(v.image_data) != ''
+                   AND s.image_status = 'new')",
             params![user_id],
             |row| row.get(0),
         )?;

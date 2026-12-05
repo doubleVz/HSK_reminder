@@ -5,6 +5,7 @@ export interface SyncedStudySettings {
   scheduleDays: number[];
   wordsPerSession: number;
   newWordsPerDay: number;
+  maxIntervalDays: number;
   strictMode: boolean;
   ignoreVnDiacritics: boolean;
   autoPlayAudio: boolean;
@@ -25,7 +26,13 @@ export interface CombinedDesktopSettings
 export type SaveCombinedSettingsPayload = Omit<
   CombinedDesktopSettings,
   'updatedAt'
->;
+> & {
+  applyCeilingToExisting?: boolean;
+};
+
+export interface SaveCombinedSettingsResult extends CombinedDesktopSettings {
+  adjustedSrsCount: number;
+}
 
 export interface ExportBackupData {
   exportedAt: string;

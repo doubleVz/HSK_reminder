@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS vocabularies (
     example_cn TEXT,
     example_vi TEXT,
     hsk_level INTEGER,
+    image_data TEXT,                        -- Ảnh chuẩn hóa 400x300 (WebP/JPEG Data URL, optional)
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS vocabularies (
 CREATE INDEX IF NOT EXISTS idx_vocab_deck ON vocabularies(deck_id);
 CREATE INDEX IF NOT EXISTS idx_vocab_user_hanzi ON vocabularies(user_id, hanzi);
 
--- 3. Tiến độ lặp lại ngắt quãng (SRS)
+-- 3. Tiến độ lặp lại ngắt quãng (SRS song song: Chữ Hán & Ảnh minh họa)
 CREATE TABLE IF NOT EXISTS srs_progress (
     vocab_id TEXT PRIMARY KEY REFERENCES vocabularies(id),
     user_id TEXT NOT NULL,
@@ -59,10 +60,18 @@ CREATE TABLE IF NOT EXISTS srs_progress (
     lapses INTEGER NOT NULL DEFAULT 0,
     next_review_at TEXT NOT NULL,
     last_reviewed_at TEXT,
+    image_status TEXT NOT NULL DEFAULT 'new',
+    image_ease_factor REAL NOT NULL DEFAULT 2.5,
+    image_interval_days REAL NOT NULL DEFAULT 0,
+    image_repetitions INTEGER NOT NULL DEFAULT 0,
+    image_lapses INTEGER NOT NULL DEFAULT 0,
+    image_next_review_at TEXT,
+    image_last_reviewed_at TEXT,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_srs_due ON srs_progress(user_id, next_review_at);
+CREATE INDEX IF NOT EXISTS idx_srs_image_due ON srs_progress(user_id, image_next_review_at);
 
 -- 4. Lịch sử ôn tập (Append-Only Event Log — KHÔNG BAO GIỜ SỬA/XÓA)
 CREATE TABLE IF NOT EXISTS review_logs (
@@ -71,6 +80,7 @@ CREATE TABLE IF NOT EXISTS review_logs (
     vocab_id TEXT NOT NULL REFERENCES vocabularies(id),
     session_id TEXT NOT NULL,
     device_id TEXT NOT NULL,                -- Phân biệt học trên Windows / iOS / Android
+    card_mode TEXT NOT NULL DEFAULT 'word', -- 'word' | 'image'
     quality INTEGER NOT NULL,               -- 0..5
     hint_level_used INTEGER NOT NULL DEFAULT 0,
     response_time_ms INTEGER NOT NULL,
@@ -86,6 +96,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     schedule_days_json TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
     words_per_session INTEGER NOT NULL DEFAULT 10,
     new_words_per_day INTEGER NOT NULL DEFAULT 15,
+    max_interval_days INTEGER NOT NULL DEFAULT 365, -- Trần interval_days (0 = không giới hạn)
     strict_mode INTEGER NOT NULL DEFAULT 0,
     ignore_vn_diacritics INTEGER NOT NULL DEFAULT 0,
     auto_play_audio INTEGER NOT NULL DEFAULT 1,
@@ -169,23 +180,26 @@ Cài đặt tại `packages/core/src/srs/sm2Engine.ts` (kèm Unit Test).
 2. **Nếu $q \ge 3$:**
    * $n = 0 \Rightarrow I = 1$ ngày; $n = 1 \Rightarrow I = 6$ ngày; $n \ge 2 \Rightarrow I = \text{round}(I \cdot EF')$.
    * Tăng $n' = n + 1$. Áp dụng Fuzz Factor $\pm 5\%$ khi $I \ge 7$ ngày.
+   * **Mức trần tùy chọn (`max_interval_days` trong `user_settings`):** Nếu `max_interval_days > 0`, kẹp $I = \min(I, \text{max\_interval\_days})$ (mặc định `365` ngày; `0` = không giới hạn). Khi người dùng áp dụng mức trần mới trong Cài đặt, `applyMaxIntervalCapToTrack()` tính lại `interval_days` và kéo `next_review_at` của các thẻ vượt trần quay về hàng đợi ngay.
    * $I \ge 21 \Rightarrow \text{'mastered'}$, ngược lại $\text{'review'}$.
 3. **Nếu $q < 3$:**
    * Đặt lại $n' = 0$, $I = 0.5$ ngày (12 giờ), tăng `lapses += 1`, `status = 'learning'`.
    * **Luật trong phiên:** Đẩy thẻ lại cuối hàng đợi phiên hiện tại; người dùng phải gõ đúng lại không cần xem đáp án mới kết thúc phiên. (Các lượt gõ lại trong cùng phiên đánh dấu `isRetryInSession = true` để không trừ điểm SRS nhiều lần).
 
-### 3.3. Chọn & Trộn hàng đợi (`packages/core/src/srs/queueBuilder.ts`)
+### 3.3. Chọn & Trộn hàng đợi song song Từ + Ảnh (`packages/core/src/srs/queueBuilder.ts`)
 1. **Phiên ôn theo lịch SRS (`buildReviewQueue`):**
-   * Lấy tối đa $N = \text{words\_per\_session}$ từ có `next_review_at <= NOW()` thuộc các bộ từ `is_active = 1` và `deleted_at IS NULL`.
-   * Nếu thiếu ($K < N$), bổ sung thêm tối đa $\min(N - K, \text{remaining\_new\_words\_today})$ từ có `status = 'new'`.
-   * Xáo trộn bằng **Fisher-Yates Shuffle**.
+   * Gộp ứng viên từ **cả 2 lịch song song**: lịch ôn **Từ (`cardMode = 'word'`)** dựa theo `next_review_at` và lịch ôn **Ảnh (`cardMode = 'image'`)** dựa theo `image_next_review_at` (chỉ áp dụng cho từ có `image_data`).
+   * Lấy tối đa $N = \text{words\_per\_session}$ thẻ đến hạn thuộc các bộ từ `is_active = 1` và `deleted_at IS NULL`.
+   * Nếu thiếu ($K < N$), bổ sung thêm tối đa $\min(N - K, \text{remaining\_new\_words\_today})$ thẻ trạng thái `'new'`.
+   * Xáo trộn ngẫu nhiên bằng **Fisher-Yates Shuffle** để popup mỗi ngày xen kẽ ngẫu nhiên cả thẻ Từ và thẻ Ảnh theo đúng lịch của từng loại.
 2. **Phiên ôn tập toàn bộ theo bộ (`buildDeckReviewQueue`):**
-   * Lấy toàn bộ 100% từ chưa xóa mềm (`deleted_at IS NULL`) thuộc `deck_id` được chọn — không giới hạn bởi `words_per_session`, `remaining_new_words_today`, `next_review_at` hay trạng thái `is_active`.
+   * Lấy toàn bộ 100% thẻ chưa xóa mềm (`deleted_at IS NULL`) thuộc `deck_id` được chọn (gồm cả thẻ Từ và thẻ Ảnh nếu từ có ảnh) — không giới hạn bởi `words_per_session`, `remaining_new_words_today`, `next_review_at` hay trạng thái `is_active`.
    * Xáo trộn toàn bộ bằng **Fisher-Yates Shuffle**.
 
 ---
 
-## 4. Bộ so khớp nghĩa tiếng Việt (`packages/core/src/matcher/answerMatcher.ts`)
+## 4. Bộ so khớp nghĩa tiếng Việt & đáp án Ảnh (`packages/core/src/matcher/answerMatcher.ts`)
 1. **Chuẩn hóa chuỗi:** Unicode `NFC` (tương thích Unikey/EVKey trên Windows lẫn bàn phím Telex/VNI trên iOS/Android), trim, gộp dấu cách, `toLowerCase()`, bỏ dấu câu thừa.
-2. **Đa nghĩa:** Tách `meaning_vi` theo `;`, `/`, `,`. Bỏ qua ghi chú trong ngoặc đơn `(n)`, `(v)`. Nhập khớp ít nhất 1 nghĩa hợp lệ $\Rightarrow$ ĐÚNG.
+2. **Đa nghĩa (`matchVietnameseAnswer`):** Tách `meaning_vi` theo `;`, `/`, `,`. Bỏ qua ghi chú trong ngoặc đơn `(n)`, `(v)`. Nhập khớp ít nhất 1 nghĩa hợp lệ $\Rightarrow$ ĐÚNG.
 3. **Dung sai:** Hỗ trợ bỏ dấu tiếng Việt nếu `ignore_vn_diacritics = true`. Với nghĩa dài từ 6 ký tự trở lên, cho phép Levenshtein Distance tối đa 1 (chấp nhận đúng và hiện nhắc chính tả nhẹ).
+4. **Đáp án thẻ Ảnh (`matchImageAnswer`):** Khi hiển thị thẻ Ảnh (`cardMode = 'image'`), chấp nhận khớp đúng **Nghĩa tiếng Việt** (`matchVietnameseAnswer`) **HOẶC** **Chữ Hán** (`hanzi` / `traditional`) **HOẶC** **Pinyin** (có dấu hoặc không dấu thanh).

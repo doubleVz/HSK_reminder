@@ -37,6 +37,7 @@ interface ExistingHanziRow extends SqlRow {
   id: string;
   hanzi: string;
   created_at: string;
+  image_data: string | null;
 }
 
 interface ExistingVocabIdRow extends SqlRow {
@@ -54,6 +55,7 @@ interface VocabRow extends SqlRow {
   example_cn: string | null;
   example_vi: string | null;
   hsk_level: number | null;
+  image_data: string | null;
   srs_status: string;
   lapses: number;
   updated_at: string;
@@ -129,10 +131,17 @@ export async function listDecks(): Promise<DeckItem[]> {
             d.source, d.is_active, d.created_at, d.updated_at,
             COUNT(v.id) AS vocab_count,
             SUM(
-              CASE
+              (CASE
                 WHEN v.id IS NOT NULL AND (s.status = 'new' OR s.next_review_at <= ?)
                 THEN 1 ELSE 0
-              END
+              END) +
+              (CASE
+                WHEN v.id IS NOT NULL
+                  AND v.image_data IS NOT NULL
+                  AND TRIM(v.image_data) != ''
+                  AND (COALESCE(s.image_status, 'new') = 'new' OR COALESCE(s.image_next_review_at, s.next_review_at) <= ?)
+                THEN 1 ELSE 0
+              END)
             ) AS due_count
      FROM decks d
      LEFT JOIN vocabularies v ON v.deck_id = d.id AND v.deleted_at IS NULL
@@ -140,7 +149,7 @@ export async function listDecks(): Promise<DeckItem[]> {
      WHERE d.user_id = ? AND d.deleted_at IS NULL
      GROUP BY d.id
      ORDER BY d.created_at DESC`,
-    [nowIso, userId],
+    [nowIso, nowIso, userId],
   );
 
   return rows.map((row) => ({
@@ -351,13 +360,20 @@ export async function bulkImportVocab(
   }
 
   const existingRows = await desktopStorageAdapter.query<ExistingHanziRow>(
-    `SELECT id, hanzi, created_at FROM vocabularies
+    `SELECT id, hanzi, created_at, image_data FROM vocabularies
      WHERE deck_id = ? AND user_id = ? AND deleted_at IS NULL`,
     [targetDeckId, userId],
   );
-  const existingMap = new Map<string, { id: string; createdAt: string }>();
+  const existingMap = new Map<
+    string,
+    { id: string; createdAt: string; imageData: string | null }
+  >();
   for (const row of existingRows) {
-    existingMap.set(row.hanzi, { id: row.id, createdAt: row.created_at });
+    existingMap.set(row.hanzi, {
+      id: row.id,
+      createdAt: row.created_at,
+      imageData: row.image_data,
+    });
   }
 
   let insertedCount = 0;
@@ -377,12 +393,14 @@ export async function bulkImportVocab(
     const exampleCn = item.exampleCn?.trim() || null;
     const exampleVi = item.exampleVi?.trim() || null;
     const hskLevel = item.hskLevel ?? null;
+    const incomingImage = item.imageData?.trim() || null;
 
     const existing = existingMap.get(hanzi);
     if (existing) {
       if (payload.duplicateStrategy === 'skip') {
         skippedCount += 1;
       } else {
+        const finalImageData = incomingImage ?? existing.imageData;
         const updatedVocab = {
           id: existing.id,
           deck_id: targetDeckId,
@@ -394,6 +412,7 @@ export async function bulkImportVocab(
           example_cn: exampleCn,
           example_vi: exampleVi,
           hsk_level: hskLevel,
+          image_data: finalImageData,
           created_at: existing.createdAt,
           updated_at: nowIso,
           deleted_at: null,
@@ -402,7 +421,8 @@ export async function bulkImportVocab(
           {
             sql: `UPDATE vocabularies
                   SET traditional = ?, pinyin = ?, meaning_vi = ?,
-                      example_cn = ?, example_vi = ?, hsk_level = ?, updated_at = ?
+                      example_cn = ?, example_vi = ?, hsk_level = ?,
+                      image_data = ?, updated_at = ?
                   WHERE id = ? AND user_id = ?`,
             params: [
               traditional,
@@ -411,6 +431,7 @@ export async function bulkImportVocab(
               exampleCn,
               exampleVi,
               hskLevel,
+              finalImageData,
               nowIso,
               existing.id,
               userId,
@@ -439,6 +460,7 @@ export async function bulkImportVocab(
         example_cn: exampleCn,
         example_vi: exampleVi,
         hsk_level: hskLevel,
+        image_data: incomingImage,
         created_at: nowIso,
         updated_at: nowIso,
         deleted_at: null,
@@ -453,6 +475,13 @@ export async function bulkImportVocab(
         lapses: 0,
         next_review_at: nowIso,
         last_reviewed_at: null,
+        image_status: 'new',
+        image_ease_factor: 2.5,
+        image_interval_days: 0.0,
+        image_repetitions: 0,
+        image_lapses: 0,
+        image_next_review_at: nowIso,
+        image_last_reviewed_at: null,
         updated_at: nowIso,
         deleted_at: null,
       };
@@ -461,9 +490,9 @@ export async function bulkImportVocab(
         {
           sql: `INSERT INTO vocabularies (
                   id, deck_id, user_id, hanzi, traditional, pinyin,
-                  meaning_vi, example_cn, example_vi, hsk_level,
+                  meaning_vi, example_cn, example_vi, hsk_level, image_data,
                   created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
           params: [
             newVocab.id,
             newVocab.deck_id,
@@ -475,6 +504,7 @@ export async function bulkImportVocab(
             newVocab.example_cn,
             newVocab.example_vi,
             newVocab.hsk_level,
+            newVocab.image_data,
             newVocab.created_at,
             newVocab.updated_at,
           ],
@@ -482,15 +512,22 @@ export async function bulkImportVocab(
         {
           sql: `INSERT INTO srs_progress (
                   vocab_id, user_id, status, ease_factor, interval_days,
-                  repetitions, lapses, next_review_at, last_reviewed_at, updated_at, deleted_at
-                ) VALUES (?, ?, 'new', 2.5, 0.0, 0, 0, ?, NULL, ?, NULL)`,
-          params: [newSrs.vocab_id, newSrs.user_id, nowIso, nowIso],
+                  repetitions, lapses, next_review_at, last_reviewed_at,
+                  image_status, image_ease_factor, image_interval_days,
+                  image_repetitions, image_lapses, image_next_review_at, image_last_reviewed_at,
+                  updated_at, deleted_at
+                ) VALUES (?, ?, 'new', 2.5, 0.0, 0, 0, ?, NULL, 'new', 2.5, 0.0, 0, 0, ?, NULL, ?, NULL)`,
+          params: [newSrs.vocab_id, newSrs.user_id, nowIso, nowIso, nowIso],
         },
         createOutboxStatement('vocabularies', vocabId, 'upsert', newVocab, nowIso),
         createOutboxStatement('srs_progress', vocabId, 'upsert', newSrs, nowIso),
       );
 
-      existingMap.set(hanzi, { id: vocabId, createdAt: nowIso });
+      existingMap.set(hanzi, {
+        id: vocabId,
+        createdAt: nowIso,
+        imageData: incomingImage,
+      });
       insertedCount += 1;
     }
   }
@@ -542,7 +579,7 @@ export async function listVocabItems(params: {
 
   const rows = await desktopStorageAdapter.query<VocabRow>(
     `SELECT v.id, v.deck_id, d.name AS deck_name, v.hanzi, v.traditional,
-            v.pinyin, v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level,
+            v.pinyin, v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
             COALESCE(s.status, 'new') AS srs_status, COALESCE(s.lapses, 0) AS lapses,
             v.updated_at
      FROM vocabularies v
@@ -582,6 +619,7 @@ export async function listVocabItems(params: {
       exampleCn: row.example_cn,
       exampleVi: row.example_vi,
       hskLevel: row.hsk_level !== null ? Number(row.hsk_level) : null,
+      imageData: row.image_data ?? null,
       srsStatus: row.srs_status as VocabSrsStatus,
       lapses: Number(row.lapses),
       updatedAt: row.updated_at,
@@ -615,6 +653,7 @@ export async function upsertVocabItem(
   const exampleCn = payload.exampleCn?.trim() || null;
   const exampleVi = payload.exampleVi?.trim() || null;
   const hskLevel = payload.hskLevel ?? null;
+  const imageData = payload.imageData?.trim() || null;
 
   const existingId = payload.id?.trim() || null;
   const statements: SqlStatement[] = [];
@@ -639,6 +678,7 @@ export async function upsertVocabItem(
       example_cn: exampleCn,
       example_vi: exampleVi,
       hsk_level: hskLevel,
+      image_data: imageData,
       created_at: createdAt,
       updated_at: nowIso,
       deleted_at: null,
@@ -649,7 +689,7 @@ export async function upsertVocabItem(
         sql: `UPDATE vocabularies
               SET deck_id = ?, hanzi = ?, traditional = ?, pinyin = ?,
                   meaning_vi = ?, example_cn = ?, example_vi = ?,
-                  hsk_level = ?, updated_at = ?
+                  hsk_level = ?, image_data = ?, updated_at = ?
               WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
         params: [
           payload.deckId,
@@ -660,6 +700,7 @@ export async function upsertVocabItem(
           exampleCn,
           exampleVi,
           hskLevel,
+          imageData,
           nowIso,
           vocabId,
           userId,
@@ -667,6 +708,16 @@ export async function upsertVocabItem(
       },
       createOutboxStatement('vocabularies', vocabId, 'upsert', updatedVocab, nowIso),
     );
+
+    if (imageData) {
+      statements.push({
+        sql: `UPDATE srs_progress
+              SET image_next_review_at = COALESCE(image_next_review_at, ?),
+                  updated_at = ?
+              WHERE vocab_id = ? AND user_id = ?`,
+        params: [nowIso, nowIso, vocabId, userId],
+      });
+    }
   } else {
     vocabId = createUuid();
     const newVocab = {
@@ -680,6 +731,7 @@ export async function upsertVocabItem(
       example_cn: exampleCn,
       example_vi: exampleVi,
       hsk_level: hskLevel,
+      image_data: imageData,
       created_at: nowIso,
       updated_at: nowIso,
       deleted_at: null,
@@ -694,6 +746,13 @@ export async function upsertVocabItem(
       lapses: 0,
       next_review_at: nowIso,
       last_reviewed_at: null,
+      image_status: 'new',
+      image_ease_factor: 2.5,
+      image_interval_days: 0.0,
+      image_repetitions: 0,
+      image_lapses: 0,
+      image_next_review_at: nowIso,
+      image_last_reviewed_at: null,
       updated_at: nowIso,
       deleted_at: null,
     };
@@ -702,9 +761,9 @@ export async function upsertVocabItem(
       {
         sql: `INSERT INTO vocabularies (
                 id, deck_id, user_id, hanzi, traditional, pinyin,
-                meaning_vi, example_cn, example_vi, hsk_level,
+                meaning_vi, example_cn, example_vi, hsk_level, image_data,
                 created_at, updated_at, deleted_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         params: [
           newVocab.id,
           newVocab.deck_id,
@@ -716,6 +775,7 @@ export async function upsertVocabItem(
           newVocab.example_cn,
           newVocab.example_vi,
           newVocab.hsk_level,
+          newVocab.image_data,
           newVocab.created_at,
           newVocab.updated_at,
         ],
@@ -723,9 +783,12 @@ export async function upsertVocabItem(
       {
         sql: `INSERT INTO srs_progress (
                 vocab_id, user_id, status, ease_factor, interval_days,
-                repetitions, lapses, next_review_at, last_reviewed_at, updated_at, deleted_at
-              ) VALUES (?, ?, 'new', 2.5, 0.0, 0, 0, ?, NULL, ?, NULL)`,
-        params: [newSrs.vocab_id, newSrs.user_id, nowIso, nowIso],
+                repetitions, lapses, next_review_at, last_reviewed_at,
+                image_status, image_ease_factor, image_interval_days,
+                image_repetitions, image_lapses, image_next_review_at, image_last_reviewed_at,
+                updated_at, deleted_at
+              ) VALUES (?, ?, 'new', 2.5, 0.0, 0, 0, ?, NULL, 'new', 2.5, 0.0, 0, 0, ?, NULL, ?, NULL)`,
+        params: [newSrs.vocab_id, newSrs.user_id, nowIso, nowIso, nowIso],
       },
       createOutboxStatement('vocabularies', vocabId, 'upsert', newVocab, nowIso),
       createOutboxStatement('srs_progress', vocabId, 'upsert', newSrs, nowIso),
@@ -736,7 +799,7 @@ export async function upsertVocabItem(
 
   const savedRows = await desktopStorageAdapter.query<VocabRow>(
     `SELECT v.id, v.deck_id, ? AS deck_name, v.hanzi, v.traditional, v.pinyin,
-            v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level,
+            v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
             COALESCE(s.status, 'new') AS srs_status, COALESCE(s.lapses, 0) AS lapses,
             v.updated_at
      FROM vocabularies v
@@ -761,6 +824,7 @@ export async function upsertVocabItem(
     exampleCn: saved.example_cn,
     exampleVi: saved.example_vi,
     hskLevel: saved.hsk_level !== null ? Number(saved.hsk_level) : null,
+    imageData: saved.image_data ?? null,
     srsStatus: saved.srs_status as VocabSrsStatus,
     lapses: Number(saved.lapses),
     updatedAt: saved.updated_at,

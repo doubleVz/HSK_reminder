@@ -72,8 +72,8 @@ function buildApplyPullStatements(
     statements.push({
       sql: `INSERT INTO vocabularies (
               id, deck_id, user_id, hanzi, traditional, pinyin, meaning_vi,
-              example_cn, example_vi, hsk_level, created_at, updated_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              example_cn, example_vi, hsk_level, image_data, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               deck_id = excluded.deck_id,
               hanzi = excluded.hanzi,
@@ -83,6 +83,7 @@ function buildApplyPullStatements(
               example_cn = excluded.example_cn,
               example_vi = excluded.example_vi,
               hsk_level = excluded.hsk_level,
+              image_data = excluded.image_data,
               updated_at = excluded.updated_at,
               deleted_at = excluded.deleted_at
             WHERE excluded.updated_at >= vocabularies.updated_at`,
@@ -97,6 +98,7 @@ function buildApplyPullStatements(
         vocab.example_cn,
         vocab.example_vi,
         vocab.hsk_level,
+        vocab.image_data ?? null,
         vocab.created_at,
         vocab.updated_at,
         vocab.deleted_at,
@@ -109,8 +111,11 @@ function buildApplyPullStatements(
     statements.push({
       sql: `INSERT INTO srs_progress (
               vocab_id, user_id, status, ease_factor, interval_days,
-              repetitions, lapses, next_review_at, last_reviewed_at, updated_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              repetitions, lapses, next_review_at, last_reviewed_at,
+              image_status, image_ease_factor, image_interval_days,
+              image_repetitions, image_lapses, image_next_review_at, image_last_reviewed_at,
+              updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(vocab_id) DO UPDATE SET
               status = excluded.status,
               ease_factor = excluded.ease_factor,
@@ -119,10 +124,22 @@ function buildApplyPullStatements(
               lapses = MAX(srs_progress.lapses, excluded.lapses),
               next_review_at = excluded.next_review_at,
               last_reviewed_at = excluded.last_reviewed_at,
+              image_status = excluded.image_status,
+              image_ease_factor = excluded.image_ease_factor,
+              image_interval_days = excluded.image_interval_days,
+              image_repetitions = excluded.image_repetitions,
+              image_lapses = MAX(srs_progress.image_lapses, excluded.image_lapses),
+              image_next_review_at = excluded.image_next_review_at,
+              image_last_reviewed_at = excluded.image_last_reviewed_at,
               updated_at = excluded.updated_at,
               deleted_at = excluded.deleted_at
-            WHERE COALESCE(excluded.last_reviewed_at, excluded.updated_at)
-               >= COALESCE(srs_progress.last_reviewed_at, srs_progress.updated_at)`,
+            WHERE MAX(
+                COALESCE(excluded.last_reviewed_at, excluded.updated_at),
+                COALESCE(excluded.image_last_reviewed_at, excluded.updated_at)
+              ) >= MAX(
+                COALESCE(srs_progress.last_reviewed_at, srs_progress.updated_at),
+                COALESCE(srs_progress.image_last_reviewed_at, srs_progress.updated_at)
+              )`,
       params: [
         srs.vocab_id,
         srs.user_id,
@@ -133,6 +150,13 @@ function buildApplyPullStatements(
         srs.lapses,
         srs.next_review_at,
         srs.last_reviewed_at,
+        srs.image_status ?? 'new',
+        srs.image_ease_factor ?? 2.5,
+        srs.image_interval_days ?? 0,
+        srs.image_repetitions ?? 0,
+        srs.image_lapses ?? 0,
+        srs.image_next_review_at ?? srs.next_review_at,
+        srs.image_last_reviewed_at ?? null,
         srs.updated_at,
         srs.deleted_at,
       ],
@@ -143,15 +167,16 @@ function buildApplyPullStatements(
     pulledCount += 1;
     statements.push({
       sql: `INSERT OR IGNORE INTO review_logs (
-              id, user_id, vocab_id, session_id, device_id,
+              id, user_id, vocab_id, session_id, device_id, card_mode,
               quality, hint_level_used, response_time_ms, is_correct, reviewed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         log.id,
         log.user_id,
         log.vocab_id,
         log.session_id,
         log.device_id,
+        log.card_mode ?? 'word',
         log.quality,
         log.hint_level_used,
         log.response_time_ms,
@@ -166,14 +191,15 @@ function buildApplyPullStatements(
     statements.push({
       sql: `INSERT INTO user_settings (
               user_id, schedule_times_json, schedule_days_json,
-              words_per_session, new_words_per_day, strict_mode,
+              words_per_session, new_words_per_day, max_interval_days, strict_mode,
               ignore_vn_diacritics, auto_play_audio, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               schedule_times_json = excluded.schedule_times_json,
               schedule_days_json = excluded.schedule_days_json,
               words_per_session = excluded.words_per_session,
               new_words_per_day = excluded.new_words_per_day,
+              max_interval_days = excluded.max_interval_days,
               strict_mode = excluded.strict_mode,
               ignore_vn_diacritics = excluded.ignore_vn_diacritics,
               auto_play_audio = excluded.auto_play_audio,
@@ -185,6 +211,7 @@ function buildApplyPullStatements(
         settings.schedule_days_json,
         settings.words_per_session,
         settings.new_words_per_day,
+        settings.max_interval_days ?? 365,
         toSqliteBool(settings.strict_mode),
         toSqliteBool(settings.ignore_vn_diacritics),
         toSqliteBool(settings.auto_play_audio),

@@ -5,6 +5,7 @@ import {
   fisherYatesShuffle,
 } from './queueBuilder';
 import {
+  applyMaxIntervalCapToTrack,
   calculateNextSrs,
   classifySrsStatus,
   computeQuality,
@@ -117,5 +118,41 @@ describe('queueBuilder', () => {
     const ids = queue.map((c) => c.vocabId);
     expect(ids).toHaveLength(4);
     expect([...ids].sort()).toEqual(['future-1', 'learning-1', 'mastered-1', 'new-1']);
+  });
+
+  it('enforces configurable maxIntervalDays cap in calculateNextSrs and recalculates existing tracks', () => {
+    const nowMs = Date.UTC(2026, 11, 4, 8, 0, 0);
+    const capped = calculateNextSrs(
+      { easeFactor: 2.8, intervalDays: 30, repetitions: 4, lapses: 0 },
+      5,
+      nowMs,
+      0.5,
+      { maxIntervalDays: 45 },
+    );
+    expect(capped.intervalDays).toBe(45);
+    expect(capped.status).toBe('mastered');
+
+    const uncapped = calculateNextSrs(
+      { easeFactor: 2.8, intervalDays: 30, repetitions: 4, lapses: 0 },
+      5,
+      nowMs,
+      0.5,
+      { maxIntervalDays: 0 },
+    );
+    expect(uncapped.intervalDays).toBeGreaterThan(45);
+
+    const recapped = applyMaxIntervalCapToTrack({
+      status: 'mastered',
+      intervalDays: 120,
+      lastReviewedAt: '2026-10-01T00:00:00.000Z',
+      nextReviewAt: '2027-01-29T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+      maxIntervalDays: 30,
+      nowMs,
+    });
+    expect(recapped).toEqual({
+      intervalDays: 30,
+      nextReviewAt: '2026-10-31T00:00:00.000Z',
+    });
   });
 });

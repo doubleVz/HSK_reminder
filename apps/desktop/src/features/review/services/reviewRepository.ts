@@ -3,7 +3,9 @@ import {
   buildReviewQueue,
   calculateNextSrs,
   computeQuality,
+  DEFAULT_MAX_INTERVAL_DAYS,
   UNIFIED_SCHEMA_STATEMENTS,
+  type ReviewCardMode,
   type SqlRow,
   type SqlStatement,
   type VocabSrsStatus,
@@ -25,6 +27,7 @@ interface DevicePrefRow extends SqlRow {
 interface SettingsRow extends SqlRow {
   words_per_session: number;
   new_words_per_day: number;
+  max_interval_days: number | null;
   strict_mode: number;
   ignore_vn_diacritics: number;
   auto_play_audio: number;
@@ -40,15 +43,30 @@ interface CandidateRow extends SqlRow {
   example_cn: string | null;
   example_vi: string | null;
   hsk_level: number | null;
+  image_data: string | null;
   status: string;
   next_review_at: string;
+  image_status: string | null;
+  image_next_review_at: string | null;
 }
 
 interface SrsCurrentRow extends SqlRow {
+  vocab_id: string;
+  user_id: string;
+  status: string;
   ease_factor: number;
   interval_days: number;
   repetitions: number;
   lapses: number;
+  next_review_at: string;
+  last_reviewed_at: string | null;
+  image_status: string | null;
+  image_ease_factor: number | null;
+  image_interval_days: number | null;
+  image_repetitions: number | null;
+  image_lapses: number | null;
+  image_next_review_at: string | null;
+  image_last_reviewed_at: string | null;
 }
 
 interface CountRow extends SqlRow {
@@ -95,6 +113,7 @@ interface ReviewRuntimeContext {
   deviceId: string;
   wordsPerSession: number;
   newWordsPerDay: number;
+  maxIntervalDays: number;
   strictMode: boolean;
   ignoreVnDiacritics: boolean;
   autoPlayAudio: boolean;
@@ -111,7 +130,8 @@ async function loadReviewRuntimeContext(): Promise<ReviewRuntimeContext> {
   const deviceId = prefMap.get('device_id')?.trim() || 'desktop-windows';
 
   const settingsRows = await desktopStorageAdapter.query<SettingsRow>(
-    `SELECT words_per_session, new_words_per_day, strict_mode, ignore_vn_diacritics, auto_play_audio
+    `SELECT words_per_session, new_words_per_day, max_interval_days,
+            strict_mode, ignore_vn_diacritics, auto_play_audio
      FROM user_settings
      WHERE user_id = ?`,
     [userId],
@@ -123,6 +143,10 @@ async function loadReviewRuntimeContext(): Promise<ReviewRuntimeContext> {
     deviceId,
     wordsPerSession: settings ? Number(settings.words_per_session) : 10,
     newWordsPerDay: settings ? Number(settings.new_words_per_day) : 15,
+    maxIntervalDays:
+      settings?.max_interval_days !== null && settings?.max_interval_days !== undefined
+        ? Math.max(0, Number(settings.max_interval_days))
+        : DEFAULT_MAX_INTERVAL_DAYS,
     strictMode: settings ? Number(settings.strict_mode) !== 0 : false,
     ignoreVnDiacritics: settings ? Number(settings.ignore_vn_diacritics) !== 0 : false,
     autoPlayAudio: settings ? Number(settings.auto_play_audio) !== 0 : true,
@@ -135,10 +159,21 @@ function mapCandidateRows(rows: readonly CandidateRow[]): Array<
     nextReviewAt: string;
   }
 > {
-  return rows.map((row) => {
-    const status = (row.status || 'new') as VocabSrsStatus;
-    return {
+  const expanded: Array<
+    ReviewCardItem & {
+      status: VocabSrsStatus;
+      nextReviewAt: string;
+    }
+  > = [];
+
+  for (const row of rows) {
+    const wordStatus = (row.status || 'new') as VocabSrsStatus;
+    const imageData = row.image_data?.trim() || null;
+
+    // Parallel schedule #1: Standard Chinese Word -> Meaning prompt
+    expanded.push({
       vocabId: row.vocab_id,
+      cardMode: 'word',
       deckName: row.deck_name,
       hanzi: row.hanzi,
       traditional: row.traditional,
@@ -147,11 +182,36 @@ function mapCandidateRows(rows: readonly CandidateRow[]): Array<
       exampleCn: row.example_cn,
       exampleVi: row.example_vi,
       hskLevel: row.hsk_level !== null ? Number(row.hsk_level) : null,
-      currentStatus: status,
-      status,
+      imageData,
+      currentStatus: wordStatus,
+      status: wordStatus,
       nextReviewAt: row.next_review_at || new Date(0).toISOString(),
-    };
-  });
+    });
+
+    // Parallel schedule #2: Visual Image prompt (optional, only for words that have an image)
+    if (imageData) {
+      const imageStatus = (row.image_status || 'new') as VocabSrsStatus;
+      expanded.push({
+        vocabId: row.vocab_id,
+        cardMode: 'image',
+        deckName: row.deck_name,
+        hanzi: row.hanzi,
+        traditional: row.traditional,
+        pinyin: row.pinyin,
+        meaningVi: row.meaning_vi,
+        exampleCn: row.example_cn,
+        exampleVi: row.example_vi,
+        hskLevel: row.hsk_level !== null ? Number(row.hsk_level) : null,
+        imageData,
+        currentStatus: imageStatus,
+        status: imageStatus,
+        nextReviewAt:
+          row.image_next_review_at || row.next_review_at || new Date(0).toISOString(),
+      });
+    }
+  }
+
+  return expanded;
 }
 
 function toReviewCards(
@@ -159,6 +219,7 @@ function toReviewCards(
 ): ReviewCardItem[] {
   return selected.map((row) => ({
     vocabId: row.vocabId,
+    cardMode: row.cardMode,
     deckName: row.deckName,
     hanzi: row.hanzi,
     traditional: row.traditional,
@@ -167,6 +228,7 @@ function toReviewCards(
     exampleCn: row.exampleCn,
     exampleVi: row.exampleVi,
     hskLevel: row.hskLevel,
+    imageData: row.imageData,
     currentStatus: row.status,
   }));
 }
@@ -180,10 +242,17 @@ export async function listReviewableDecks(): Promise<ReviewableDeckSummary[]> {
             d.is_active,
             COUNT(v.id) AS vocab_count,
             SUM(
-              CASE
+              (CASE
                 WHEN v.id IS NOT NULL AND (s.status = 'new' OR s.next_review_at <= ?)
                 THEN 1 ELSE 0
-              END
+              END) +
+              (CASE
+                WHEN v.id IS NOT NULL
+                  AND v.image_data IS NOT NULL
+                  AND TRIM(v.image_data) != ''
+                  AND (COALESCE(s.image_status, 'new') = 'new' OR COALESCE(s.image_next_review_at, s.next_review_at) <= ?)
+                THEN 1 ELSE 0
+              END)
             ) AS due_count
      FROM decks d
      LEFT JOIN vocabularies v ON v.deck_id = d.id AND v.deleted_at IS NULL
@@ -191,7 +260,7 @@ export async function listReviewableDecks(): Promise<ReviewableDeckSummary[]> {
      WHERE d.user_id = ? AND d.deleted_at IS NULL
      GROUP BY d.id
      ORDER BY d.created_at DESC`,
-    [nowIso, userId],
+    [nowIso, nowIso, userId],
   );
 
   return rows.map((row) => ({
@@ -223,9 +292,11 @@ export async function startDesktopReviewSession(options?: {
 
     const candidateRows = await desktopStorageAdapter.query<CandidateRow>(
       `SELECT v.id AS vocab_id, d.name AS deck_name, v.hanzi, v.traditional, v.pinyin,
-              v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level,
+              v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
               COALESCE(s.status, 'new') AS status,
-              COALESCE(s.next_review_at, v.created_at) AS next_review_at
+              COALESCE(s.next_review_at, v.created_at) AS next_review_at,
+              COALESCE(s.image_status, 'new') AS image_status,
+              COALESCE(s.image_next_review_at, v.created_at) AS image_next_review_at
        FROM vocabularies v
        INNER JOIN decks d ON d.id = v.deck_id
        LEFT JOIN srs_progress s ON s.vocab_id = v.id
@@ -273,8 +344,8 @@ export async function startDesktopReviewSession(options?: {
 
   const candidateRows = await desktopStorageAdapter.query<CandidateRow>(
     `SELECT v.id AS vocab_id, d.name AS deck_name, v.hanzi, v.traditional, v.pinyin,
-            v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level,
-            s.status, s.next_review_at
+            v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
+            s.status, s.next_review_at, s.image_status, s.image_next_review_at
      FROM srs_progress s
      INNER JOIN vocabularies v ON v.id = s.vocab_id
      INNER JOIN decks d ON d.id = v.deck_id
@@ -312,6 +383,7 @@ export async function submitDesktopReviewAnswer(
 ): Promise<void> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  const cardMode: ReviewCardMode = input.cardMode === 'image' ? 'image' : 'word';
   const quality = computeQuality(
     input.isCorrect,
     input.hintLevelUsed,
@@ -325,6 +397,7 @@ export async function submitDesktopReviewAnswer(
     vocab_id: input.vocabId,
     session_id: input.sessionId,
     device_id: input.deviceId,
+    card_mode: cardMode,
     quality,
     hint_level_used: input.hintLevelUsed,
     response_time_ms: Math.max(0, Math.round(input.responseTimeMs)),
@@ -335,15 +408,16 @@ export async function submitDesktopReviewAnswer(
   const statements: SqlStatement[] = [
     {
       sql: `INSERT INTO review_logs (
-              id, user_id, vocab_id, session_id, device_id,
+              id, user_id, vocab_id, session_id, device_id, card_mode,
               quality, hint_level_used, response_time_ms, is_correct, reviewed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         logPayload.id,
         logPayload.user_id,
         logPayload.vocab_id,
         logPayload.session_id,
         logPayload.device_id,
+        logPayload.card_mode,
         logPayload.quality,
         logPayload.hint_level_used,
         logPayload.response_time_ms,
@@ -366,46 +440,101 @@ export async function submitDesktopReviewAnswer(
   ];
 
   if (!input.isRetryInSession) {
-    const srsRows = await desktopStorageAdapter.query<SrsCurrentRow>(
-      `SELECT ease_factor, interval_days, repetitions, lapses
-       FROM srs_progress
-       WHERE vocab_id = ? AND user_id = ? AND deleted_at IS NULL`,
-      [input.vocabId, input.userId],
-    );
+    const [settingsRows, srsRows] = await Promise.all([
+      desktopStorageAdapter.query<{ max_interval_days: number | null } & SqlRow>(
+        'SELECT max_interval_days FROM user_settings WHERE user_id = ?',
+        [input.userId],
+      ),
+      desktopStorageAdapter.query<SrsCurrentRow>(
+        `SELECT vocab_id, user_id, status, ease_factor, interval_days,
+                repetitions, lapses, next_review_at, last_reviewed_at,
+                image_status, image_ease_factor, image_interval_days,
+                image_repetitions, image_lapses, image_next_review_at, image_last_reviewed_at
+         FROM srs_progress
+         WHERE vocab_id = ? AND user_id = ? AND deleted_at IS NULL`,
+        [input.vocabId, input.userId],
+      ),
+    ]);
+
+    const rawMaxInterval = settingsRows[0]?.max_interval_days;
+    const maxIntervalDays =
+      rawMaxInterval !== null && rawMaxInterval !== undefined
+        ? Math.max(0, Number(rawMaxInterval))
+        : DEFAULT_MAX_INTERVAL_DAYS;
 
     const current = srsRows[0];
     if (current) {
-      const update = calculateNextSrs(
-        {
-          easeFactor: Number(current.ease_factor),
-          intervalDays: Number(current.interval_days),
-          repetitions: Number(current.repetitions),
-          lapses: Number(current.lapses),
-        },
-        quality,
-        nowMs,
-      );
-
       const srsPayload = {
         vocab_id: input.vocabId,
         user_id: input.userId,
-        status: update.status,
-        ease_factor: update.easeFactor,
-        interval_days: update.intervalDays,
-        repetitions: update.repetitions,
-        lapses: update.lapses,
-        next_review_at: update.nextReviewAt,
-        last_reviewed_at: nowIso,
+        status: current.status,
+        ease_factor: Number(current.ease_factor),
+        interval_days: Number(current.interval_days),
+        repetitions: Number(current.repetitions),
+        lapses: Number(current.lapses),
+        next_review_at: current.next_review_at,
+        last_reviewed_at: current.last_reviewed_at,
+        image_status: current.image_status ?? 'new',
+        image_ease_factor: Number(current.image_ease_factor ?? 2.5),
+        image_interval_days: Number(current.image_interval_days ?? 0),
+        image_repetitions: Number(current.image_repetitions ?? 0),
+        image_lapses: Number(current.image_lapses ?? 0),
+        image_next_review_at: current.image_next_review_at ?? current.next_review_at,
+        image_last_reviewed_at: current.image_last_reviewed_at,
         updated_at: nowIso,
         deleted_at: null,
       };
+
+      if (cardMode === 'image') {
+        const update = calculateNextSrs(
+          {
+            easeFactor: srsPayload.image_ease_factor,
+            intervalDays: srsPayload.image_interval_days,
+            repetitions: srsPayload.image_repetitions,
+            lapses: srsPayload.image_lapses,
+          },
+          quality,
+          nowMs,
+          Math.random(),
+          { maxIntervalDays },
+        );
+        srsPayload.image_status = update.status;
+        srsPayload.image_ease_factor = update.easeFactor;
+        srsPayload.image_interval_days = update.intervalDays;
+        srsPayload.image_repetitions = update.repetitions;
+        srsPayload.image_lapses = update.lapses;
+        srsPayload.image_next_review_at = update.nextReviewAt;
+        srsPayload.image_last_reviewed_at = nowIso;
+      } else {
+        const update = calculateNextSrs(
+          {
+            easeFactor: srsPayload.ease_factor,
+            intervalDays: srsPayload.interval_days,
+            repetitions: srsPayload.repetitions,
+            lapses: srsPayload.lapses,
+          },
+          quality,
+          nowMs,
+          Math.random(),
+          { maxIntervalDays },
+        );
+        srsPayload.status = update.status;
+        srsPayload.ease_factor = update.easeFactor;
+        srsPayload.interval_days = update.intervalDays;
+        srsPayload.repetitions = update.repetitions;
+        srsPayload.lapses = update.lapses;
+        srsPayload.next_review_at = update.nextReviewAt;
+        srsPayload.last_reviewed_at = nowIso;
+      }
 
       statements.push(
         {
           sql: `UPDATE srs_progress
                 SET status = ?, ease_factor = ?, interval_days = ?,
-                    repetitions = ?, lapses = ?, next_review_at = ?,
-                    last_reviewed_at = ?, updated_at = ?
+                    repetitions = ?, lapses = ?, next_review_at = ?, last_reviewed_at = ?,
+                    image_status = ?, image_ease_factor = ?, image_interval_days = ?,
+                    image_repetitions = ?, image_lapses = ?, image_next_review_at = ?, image_last_reviewed_at = ?,
+                    updated_at = ?
                 WHERE vocab_id = ? AND user_id = ?`,
           params: [
             srsPayload.status,
@@ -415,6 +544,13 @@ export async function submitDesktopReviewAnswer(
             srsPayload.lapses,
             srsPayload.next_review_at,
             srsPayload.last_reviewed_at,
+            srsPayload.image_status,
+            srsPayload.image_ease_factor,
+            srsPayload.image_interval_days,
+            srsPayload.image_repetitions,
+            srsPayload.image_lapses,
+            srsPayload.image_next_review_at,
+            srsPayload.image_last_reviewed_at,
             srsPayload.updated_at,
             input.vocabId,
             input.userId,

@@ -5,6 +5,7 @@ export type {
   HintLevel,
   ReviewableDeckSummary,
   ReviewCardItem,
+  ReviewCardMode,
   ReviewSessionMode,
   VocabSrsStatus,
 } from './types/review.types';

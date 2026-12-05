@@ -44,6 +44,14 @@ const WEEKDAYS = [
   { value: 7, label: 'CN' },
 ] as const;
 
+const MAX_INTERVAL_PRESETS = [
+  { value: 30, label: '30 ngày' },
+  { value: 90, label: '90 ngày' },
+  { value: 180, label: '180 ngày' },
+  { value: 365, label: '365 ngày' },
+  { value: 0, label: 'Không giới hạn' },
+] as const;
+
 function downloadFile(content: string, filename: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -66,12 +74,14 @@ export function SettingsPage(): ReactElement {
     scheduleDays: DEFAULT_COMBINED_SETTINGS.scheduleDays,
     wordsPerSession: DEFAULT_COMBINED_SETTINGS.wordsPerSession,
     newWordsPerDay: DEFAULT_COMBINED_SETTINGS.newWordsPerDay,
+    maxIntervalDays: DEFAULT_COMBINED_SETTINGS.maxIntervalDays,
     strictMode: DEFAULT_COMBINED_SETTINGS.strictMode,
     ignoreVnDiacritics: DEFAULT_COMBINED_SETTINGS.ignoreVnDiacritics,
     autoPlayAudio: DEFAULT_COMBINED_SETTINGS.autoPlayAudio,
     autostartWindows: DEFAULT_COMBINED_SETTINGS.autostartWindows,
     alwaysOnTop: DEFAULT_COMBINED_SETTINGS.alwaysOnTop,
     theme: DEFAULT_COMBINED_SETTINGS.theme,
+    applyCeilingToExisting: true,
   });
 
   const [newTimeInput, setNewTimeInput] = useState('10:00');
@@ -80,18 +90,20 @@ export function SettingsPage(): ReactElement {
 
   useEffect(() => {
     if (settings) {
-      setForm({
+      setForm((prev) => ({
         scheduleTimes: settings.scheduleTimes,
         scheduleDays: settings.scheduleDays,
         wordsPerSession: settings.wordsPerSession,
         newWordsPerDay: settings.newWordsPerDay,
+        maxIntervalDays: settings.maxIntervalDays,
         strictMode: settings.strictMode,
         ignoreVnDiacritics: settings.ignoreVnDiacritics,
         autoPlayAudio: settings.autoPlayAudio,
         autostartWindows: settings.autostartWindows,
         alwaysOnTop: settings.alwaysOnTop,
         theme: settings.theme,
-      });
+        applyCeilingToExisting: prev.applyCeilingToExisting ?? true,
+      }));
     }
   }, [settings]);
 
@@ -126,8 +138,14 @@ export function SettingsPage(): ReactElement {
     setSavedNotice(null);
     setErrorNotice(null);
     try {
-      await saveMutation.mutateAsync(form);
-      setSavedNotice('Đã lưu cấu hình đồng bộ và thiết lập Windows cục bộ.');
+      const result = await saveMutation.mutateAsync(form);
+      if (result.adjustedSrsCount > 0) {
+        setSavedNotice(
+          `Đã lưu cấu hình. Đã áp dụng mức trần ${result.maxIntervalDays} ngày và cập nhật ${result.adjustedSrsCount} thẻ quay lại hàng đợi.`,
+        );
+      } else {
+        setSavedNotice('Đã lưu cấu hình đồng bộ và thiết lập Windows cục bộ.');
+      }
     } catch (err: unknown) {
       setErrorNotice(
         err instanceof Error ? err.message : 'Không thể lưu cài đặt.',
@@ -340,6 +358,80 @@ export function SettingsPage(): ReactElement {
                 }
               />
             </div>
+          </div>
+
+          <div className="space-y-3 border-t pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">
+                  Mức trần chu kỳ lặp tối đa (ngày)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Công thức SM-2 sẽ chặn `interval_days` không vượt quá mức trần này để từ đã thuộc vẫn quay lại hàng đợi định kỳ (`0` = không giới hạn).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={0}
+                  max={3650}
+                  value={form.maxIntervalDays}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      maxIntervalDays: Math.min(
+                        3650,
+                        Math.max(0, Number(e.target.value) || 0),
+                      ),
+                    }))
+                  }
+                  className="w-28"
+                />
+                <span className="text-xs text-muted-foreground">ngày</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {MAX_INTERVAL_PRESETS.map((preset) => (
+                <Button
+                  key={preset.value}
+                  type="button"
+                  size="sm"
+                  variant={
+                    form.maxIntervalDays === preset.value ? 'default' : 'outline'
+                  }
+                  onClick={() =>
+                    setForm((prev) => ({ ...prev, maxIntervalDays: preset.value }))
+                  }
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+
+            {form.maxIntervalDays > 0 && (
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.applyCeilingToExisting ?? true}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      applyCeilingToExisting: e.target.checked,
+                    }))
+                  }
+                  className="mt-1"
+                />
+                <div>
+                  <p className="font-medium">
+                    Áp dụng mức trần cho toàn bộ từ hiện có ngay khi lưu
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Kéo các từ có chu kỳ vượt quá {form.maxIntervalDays} ngày quay lại hàng đợi dựa theo lần ôn gần nhất.
+                  </p>
+                </div>
+              </label>
+            )}
           </div>
 
           <div className="space-y-2.5 border-t pt-4 text-sm">

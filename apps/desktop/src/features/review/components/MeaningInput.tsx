@@ -3,7 +3,11 @@ import { CheckCircle2, Lightbulb } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { cn } from '@/shared/lib/cn';
-import type { AnswerFeedbackState, HintLevel } from '../types/review.types';
+import type {
+  AnswerFeedbackState,
+  HintLevel,
+  ReviewCardMode,
+} from '../types/review.types';
 
 interface MeaningInputProps {
   value: string;
@@ -15,6 +19,7 @@ interface MeaningInputProps {
   feedbackMessage: string | null;
   shakeNonce: number;
   cardKey: string;
+  cardMode: ReviewCardMode;
 }
 
 export function MeaningInput({
@@ -27,6 +32,7 @@ export function MeaningInput({
   feedbackMessage,
   shakeNonce,
   cardKey,
+  cardMode,
 }: MeaningInputProps): ReactElement {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -57,7 +63,9 @@ export function MeaningInput({
           htmlFor="review-meaning-input"
           className="block text-sm font-medium text-muted-foreground"
         >
-          Nhập nghĩa tiếng Việt:
+          {cardMode === 'image'
+            ? 'Nhập nghĩa tiếng Việt, Chữ Hán hoặc Pinyin của ảnh:'
+            : 'Nhập nghĩa tiếng Việt:'}
         </label>
 
         <div key={shakeNonce} className={cn(isWrong && 'animate-shake')}>
@@ -66,7 +74,11 @@ export function MeaningInput({
             id="review-meaning-input"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="Gõ nghĩa tiếng Việt..."
+            placeholder={
+              cardMode === 'image'
+                ? 'VD: quả táo, 苹果, hoặc pingguo...'
+                : 'Gõ nghĩa tiếng Việt...'
+            }
             autoComplete="off"
             autoFocus
             readOnly={isSuccess}

@@ -25,15 +25,31 @@ export function HintPanel({
   }
 
   const maskedMeaning = maskMeaningHint(card.meaningVi);
+  const isImageCard = card.cardMode === 'image';
 
   return (
     <div className="w-full space-y-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
       {(hintLevel >= 1 || isCorrectReveal) && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Pinyin
-          </span>
-          <span className="font-semibold text-foreground">{card.pinyin}</span>
+        <div className="space-y-1">
+          {isImageCard && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Chữ Hán
+              </span>
+              <span className="font-hanzi text-base font-bold text-foreground">
+                {card.hanzi}
+                {card.traditional && card.traditional !== card.hanzi
+                  ? ` (${card.traditional})`
+                  : ''}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Pinyin
+            </span>
+            <span className="font-semibold text-foreground">{card.pinyin || '—'}</span>
+          </div>
         </div>
       )}
 

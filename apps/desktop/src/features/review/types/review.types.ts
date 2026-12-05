@@ -1,10 +1,11 @@
 import type {
   HintLevel,
   ReviewCardItem,
+  ReviewCardMode,
   VocabSrsStatus,
 } from '@hanzipop/core';
 
-export type { HintLevel, ReviewCardItem, VocabSrsStatus };
+export type { HintLevel, ReviewCardItem, ReviewCardMode, VocabSrsStatus };
 
 export type AnswerFeedbackState =
   | 'idle'
@@ -42,6 +43,7 @@ export interface SubmitReviewAnswerInput {
   userId: string;
   deviceId: string;
   vocabId: string;
+  cardMode: ReviewCardMode;
   isCorrect: boolean;
   hintLevelUsed: HintLevel;
   responseTimeMs: number;

@@ -134,3 +134,71 @@ export function maskMeaningHint(meaningVi: string): string {
     })
     .join(' ');
 }
+
+function normalizePinyin(raw: string, stripSpaces: boolean): string {
+  const decomposed = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ü/gi, 'u')
+    .replace(/ǖ|ǘ|ǚ|ǜ/gi, 'u')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[.,!?;"'“”‘’()[\]{}:]/g, ' ')
+    .trim();
+
+  return stripSpaces
+    ? decomposed.replace(/\s+/g, '')
+    : decomposed.replace(/\s+/g, ' ');
+}
+
+export function matchImageAnswer(
+  userInput: string,
+  params: {
+    hanzi: string;
+    traditional?: string | null;
+    pinyin: string;
+    meaningVi: string;
+    ignoreVnDiacritics?: boolean;
+  },
+): AnswerMatchResult {
+  const trimmed = userInput.normalize('NFC').trim();
+  if (!trimmed) {
+    return { isMatch: false, matchType: 'none' };
+  }
+
+  const meaningResult = matchVietnameseAnswer(
+    trimmed,
+    params.meaningVi,
+    params.ignoreVnDiacritics ?? false,
+  );
+  if (meaningResult.isMatch) {
+    return meaningResult;
+  }
+
+  const hanziNormalized = params.hanzi.normalize('NFC').trim();
+  const traditionalNormalized = params.traditional?.normalize('NFC').trim() ?? '';
+  if (
+    trimmed === hanziNormalized ||
+    (traditionalNormalized.length > 0 && trimmed === traditionalNormalized)
+  ) {
+    return {
+      isMatch: true,
+      matchType: 'exact',
+      matchedMeaning: params.hanzi,
+    };
+  }
+
+  if (params.pinyin.trim().length > 0) {
+    const inputNoSpace = normalizePinyin(trimmed, true);
+    const targetNoSpace = normalizePinyin(params.pinyin, true);
+    if (inputNoSpace.length > 0 && inputNoSpace === targetNoSpace) {
+      return {
+        isMatch: true,
+        matchType: 'exact',
+        matchedMeaning: params.pinyin,
+      };
+    }
+  }
+
+  return { isMatch: false, matchType: 'none' };
+}

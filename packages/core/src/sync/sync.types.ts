@@ -39,6 +39,7 @@ export interface RemoteVocabRecord {
   example_cn: string | null;
   example_vi: string | null;
   hsk_level: number | null;
+  image_data?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -54,6 +55,13 @@ export interface RemoteSrsRecord {
   lapses: number;
   next_review_at: string;
   last_reviewed_at: string | null;
+  image_status?: string;
+  image_ease_factor?: number;
+  image_interval_days?: number;
+  image_repetitions?: number;
+  image_lapses?: number;
+  image_next_review_at?: string | null;
+  image_last_reviewed_at?: string | null;
   updated_at: string;
   deleted_at: string | null;
 }
@@ -64,6 +72,7 @@ export interface RemoteReviewLogRecord {
   vocab_id: string;
   session_id: string;
   device_id: string;
+  card_mode?: string;
   quality: number;
   hint_level_used: number;
   response_time_ms: number;
@@ -77,6 +86,7 @@ export interface RemoteUserSettingsRecord {
   schedule_days_json: string;
   words_per_session: number;
   new_words_per_day: number;
+  max_interval_days?: number;
   strict_mode: boolean | number;
   ignore_vn_diacritics: boolean | number;
   auto_play_audio: boolean | number;

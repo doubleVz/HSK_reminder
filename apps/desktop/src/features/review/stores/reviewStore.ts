@@ -1,4 +1,4 @@
-import { matchVietnameseAnswer } from '@hanzipop/core';
+import { matchImageAnswer, matchVietnameseAnswer } from '@hanzipop/core';
 import { create } from 'zustand';
 import type {
   AnswerFeedbackState,
@@ -130,11 +130,22 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
       };
     }
 
-    const match = matchVietnameseAnswer(
-      userInput,
-      currentCard.meaningVi,
-      state.ignoreVnDiacritics,
-    );
+    const match =
+      currentCard.cardMode === 'image'
+        ? matchImageAnswer(userInput, {
+            hanzi: currentCard.hanzi,
+            traditional: currentCard.traditional,
+            pinyin: currentCard.pinyin,
+            meaningVi: currentCard.meaningVi,
+            ignoreVnDiacritics: state.ignoreVnDiacritics,
+          })
+        : matchVietnameseAnswer(
+            userInput,
+            currentCard.meaningVi,
+            state.ignoreVnDiacritics,
+          );
+
+    const cardRetryKey = `${currentCard.vocabId}:${currentCard.cardMode}`;
 
     if (!match.isMatch) {
       const nextWrong = state.wrongAttemptsOnCard + 1;
@@ -148,7 +159,9 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
         feedbackState: 'wrong',
         feedbackMessage:
           nextWrong >= 2
-            ? 'Chưa chính xác, đã tự động mở Gợi ý cấp 1 (Pinyin).'
+            ? currentCard.cardMode === 'image'
+              ? 'Chưa chính xác, đã tự động mở Gợi ý cấp 1 (Chữ Hán & Pinyin).'
+              : 'Chưa chính xác, đã tự động mở Gợi ý cấp 1 (Pinyin).'
             : 'Chưa chính xác, thử lại hoặc bấm Gợi ý (Ctrl+H)',
         shakeNonce: state.shakeNonce + 1,
       });
@@ -159,12 +172,12 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
         card: currentCard,
         hintLevelUsed: autoHintLevel,
         responseTimeMs: Math.max(0, Date.now() - state.cardStartedAtMs),
-        isRetryInSession: Boolean(state.retriedVocabIds[currentCard.vocabId]),
+        isRetryInSession: Boolean(state.retriedVocabIds[cardRetryKey]),
       };
     }
 
     const responseTimeMs = Math.max(0, Date.now() - state.cardStartedAtMs);
-    const isRetryInSession = Boolean(state.retriedVocabIds[currentCard.vocabId]);
+    const isRetryInSession = Boolean(state.retriedVocabIds[cardRetryKey]);
     const passedCleanly = !state.hadWrongOnCurrentCard && state.hintLevel < 3;
 
     const feedbackState: AnswerFeedbackState =
@@ -199,6 +212,7 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
 
     const rest = state.queue.slice(1);
     const passedCleanly = !state.hadWrongOnCurrentCard && state.hintLevel < 3;
+    const cardRetryKey = `${currentCard.vocabId}:${currentCard.cardMode}`;
 
     if (passedCleanly) {
       const nextCompleted = state.completedCount + 1;
@@ -220,7 +234,7 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
       queue: [...rest, currentCard],
       retriedVocabIds: {
         ...state.retriedVocabIds,
-        [currentCard.vocabId]: true,
+        [cardRetryKey]: true,
       },
       cardStartedAtMs: Date.now(),
       hintLevel: 0,

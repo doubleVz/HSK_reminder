@@ -1,5 +1,7 @@
 export type VocabSrsStatus = 'new' | 'learning' | 'review' | 'mastered';
 
+export type ReviewCardMode = 'word' | 'image';
+
 export type HintLevel = 0 | 1 | 2 | 3;
 
 export type DeckSource = 'user' | 'preset_hsk';
@@ -36,6 +38,7 @@ export interface Vocabulary {
   exampleCn: string | null;
   exampleVi: string | null;
   hskLevel: number | null;
+  imageData: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -51,6 +54,13 @@ export interface SrsProgress {
   lapses: number;
   nextReviewAt: string;
   lastReviewedAt: string | null;
+  imageStatus: VocabSrsStatus;
+  imageEaseFactor: number;
+  imageIntervalDays: number;
+  imageRepetitions: number;
+  imageLapses: number;
+  imageNextReviewAt: string | null;
+  imageLastReviewedAt: string | null;
   updatedAt: string;
   deletedAt: string | null;
 }
@@ -61,6 +71,7 @@ export interface ReviewLog {
   vocabId: string;
   sessionId: string;
   deviceId: string;
+  cardMode: ReviewCardMode;
   quality: number;
   hintLevelUsed: HintLevel;
   responseTimeMs: number;
@@ -74,6 +85,7 @@ export interface SyncedUserSettings {
   scheduleDays: number[];
   wordsPerSession: number;
   newWordsPerDay: number;
+  maxIntervalDays: number;
   strictMode: boolean;
   ignoreVnDiacritics: boolean;
   autoPlayAudio: boolean;
@@ -90,6 +102,7 @@ export type DevicePreferenceKey =
 
 export interface ReviewCardItem {
   vocabId: string;
+  cardMode: ReviewCardMode;
   deckName: string;
   hanzi: string;
   traditional: string | null;
@@ -98,5 +111,6 @@ export interface ReviewCardItem {
   exampleCn: string | null;
   exampleVi: string | null;
   hskLevel: number | null;
+  imageData: string | null;
   currentStatus: VocabSrsStatus;
 }

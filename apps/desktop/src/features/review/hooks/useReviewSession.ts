@@ -119,6 +119,7 @@ export function useReviewSession() {
         cards: [
           {
             vocabId: 'preview-1',
+            cardMode: 'word',
             deckName: 'HSK 1 Mẫu',
             hanzi: '学习',
             traditional: '學習',
@@ -127,6 +128,7 @@ export function useReviewSession() {
             exampleCn: '我每天学习中文。',
             exampleVi: 'Tôi học tiếng Trung mỗi ngày.',
             hskLevel: 1,
+            imageData: null,
             currentStatus: 'new',
           },
         ],
@@ -161,7 +163,12 @@ export function useReviewSession() {
   });
 
   useEffect(() => {
-    if (autoPlayAudio && currentCard && feedbackState === 'idle') {
+    if (
+      autoPlayAudio &&
+      currentCard &&
+      currentCard.cardMode === 'word' &&
+      feedbackState === 'idle'
+    ) {
       speak(currentCard.hanzi);
     }
   }, [autoPlayAudio, currentCard, feedbackState, speak]);
@@ -219,6 +226,7 @@ export function useReviewSession() {
         userId,
         deviceId,
         vocabId: result.card.vocabId,
+        cardMode: result.card.cardMode,
         isCorrect: result.passedCleanly,
         hintLevelUsed: result.hintLevelUsed,
         responseTimeMs: result.responseTimeMs,

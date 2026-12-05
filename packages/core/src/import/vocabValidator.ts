@@ -8,6 +8,7 @@ export const ImportVocabEntrySchema = z.object({
   exampleCn: z.string().trim().nullable().optional(),
   exampleVi: z.string().trim().nullable().optional(),
   hskLevel: z.number().int().min(1).max(6).nullable().optional(),
+  imageData: z.string().trim().nullable().optional(),
 });
 
 export type ImportVocabEntry = z.infer<typeof ImportVocabEntrySchema>;
@@ -20,6 +21,7 @@ export interface RawImportRowInput {
   exampleCn?: unknown;
   exampleVi?: unknown;
   hskLevel?: unknown;
+  imageData?: unknown;
 }
 
 export interface ValidatedImportRow {
@@ -69,6 +71,7 @@ export function validateImportRows(rows: readonly RawImportRowInput[]): {
       exampleCn: toOptionalTrimmedString(raw.exampleCn),
       exampleVi: toOptionalTrimmedString(raw.exampleVi),
       hskLevel: parseHskLevel(raw.hskLevel),
+      imageData: toOptionalTrimmedString(raw.imageData),
     };
 
     const parsed = ImportVocabEntrySchema.safeParse(candidate);

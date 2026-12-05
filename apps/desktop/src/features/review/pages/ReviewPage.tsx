@@ -154,6 +154,11 @@ export function ReviewPage(): ReactElement {
         <CardContent className="flex flex-col items-center gap-5 py-7">
           <VocabCard
             card={currentCard}
+            revealed={
+              hintLevel >= 1 ||
+              feedbackState === 'correct' ||
+              feedbackState === 'typo_warning'
+            }
             isSpeaking={isSpeaking}
             isTtsSupported={isTtsSupported}
             onSpeak={handleSpeak}
@@ -174,7 +179,8 @@ export function ReviewPage(): ReactElement {
             feedbackState={feedbackState}
             feedbackMessage={feedbackMessage}
             shakeNonce={shakeNonce}
-            cardKey={currentCard.vocabId}
+            cardKey={`${currentCard.vocabId}:${currentCard.cardMode}`}
+            cardMode={currentCard.cardMode}
           />
         </CardContent>
       </Card>

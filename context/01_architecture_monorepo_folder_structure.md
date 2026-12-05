@@ -104,7 +104,7 @@ hanzipop/
 │   │   │       ├── constants/
 │   │   │       ├── hooks/
 │   │   │       ├── lib/              # supabase.ts, tauri.ts, cn.ts
-│   │   │       └── utils/
+│   │   │       └── utils/            # imageProcessor.ts (chuẩn hóa ảnh 400x300), dateUtils, themeUtils
 │   │   └── src-tauri/                # Native Windows Core (Rust)
 │   │       ├── Cargo.toml
 │   │       ├── tauri.conf.json       # Cấu hình Window, NSIS .exe, Updater Pubkey

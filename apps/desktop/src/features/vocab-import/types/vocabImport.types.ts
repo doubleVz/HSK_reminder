@@ -27,6 +27,7 @@ export interface VocabItem {
   exampleCn: string | null;
   exampleVi: string | null;
   hskLevel: number | null;
+  imageData: string | null;
   srsStatus: VocabSrsStatus;
   lapses: number;
   updatedAt: string;
@@ -64,6 +65,7 @@ export interface CreateOrUpdateVocabPayload {
   exampleCn?: string | null;
   exampleVi?: string | null;
   hskLevel?: number | null;
+  imageData?: string | null;
 }
 
 export interface SuggestedDeck {
@@ -88,4 +90,5 @@ export interface ColumnMapping {
   exampleCn: string;
   exampleVi: string;
   hskLevel: string;
+  imageData: string;
 }

@@ -57,13 +57,17 @@
 ```
 
 ### 2.2. Hệ thống Gợi ý 3 cấp độ & Phản hồi
-* **Cấp 0:** Chỉ hiện chữ Hán lớn (`Noto Sans SC`, `Microsoft YaHei`), tự phát âm tiếng Trung (`zh-CN`) nếu `auto_play_audio = true`.
-* **Cấp 1 (`Ctrl + H` lần 1):** Hiện Pinyin có dấu thanh + đọc lại phát âm.
+* **Cấp 0:**
+  * **Thẻ Từ (`cardMode = 'word'`):** Hiện chữ Hán lớn (`Noto Sans SC`, `Microsoft YaHei`), tự phát âm tiếng Trung (`zh-CN`) nếu `auto_play_audio = true`.
+  * **Thẻ Ảnh (`cardMode = 'image'`, nếu từ có `image_data`):** Hiện ảnh chuẩn hóa `400×300 px` (tỉ lệ `4:3`), tạm ẩn Chữ Hán và nút nghe phát âm để người học nhớ lại theo hình ảnh. Dùng `matchImageAnswer()` chấp nhận Nghĩa tiếng Việt, Chữ Hán, hoặc Pinyin.
+* **Cấp 1 (`Ctrl + H` lần 1):**
+  * Thẻ Từ: Hiện Pinyin có dấu thanh + đọc lại phát âm.
+  * Thẻ Ảnh: Hiện Chữ Hán + Pinyin + nút/âm thanh phát âm.
 * **Cấp 2 (`Ctrl + H` lần 2):** Hiện câu ví dụ tiếng Trung + gợi ý che chữ tiếng Việt (`học tập` -> `h__ t__`).
 * **Cấp 3 (`Ctrl + H` lần 3):** Hiện toàn bộ đáp án và nghĩa câu ví dụ. Đánh dấu thẻ thất bại lượt này ($q = 1$), yêu cầu người dùng gõ lại đúng nghĩa rồi đẩy thẻ về cuối phiên.
 * **Khi nhấn `Enter`:**
-  * Dùng `matchVietnameseAnswer()` từ `@hanzipop/core`.
-  * **Đúng:** Viền xanh, tiếng "ting", hiện nhanh Pinyin + nghĩa đầy đủ trong 900ms (hoặc nhấn `Enter` qua ngay), gọi `calculateNextSrs()` từ `@hanzipop/core` và lưu vào SQLite + `sync_outbox`.
+  * Dùng `matchVietnameseAnswer()` (thẻ Từ) hoặc `matchImageAnswer()` (thẻ Ảnh) từ `@hanzipop/core`.
+  * **Đúng:** Viền xanh, tiếng "ting", tự mở lộ Chữ Hán/Pinyin/Nghĩa đầy đủ trong 900ms (hoặc nhấn `Enter` qua ngay), gọi `calculateNextSrs(..., { maxIntervalDays })` cập nhật độc lập lịch Từ (`status`, `next_review_at`) hoặc lịch Ảnh (`image_status`, `image_next_review_at`) vào SQLite + `sync_outbox`.
   * **Sai:** Rung ô nhập, viền đỏ, bôi đen toàn bộ text để gõ lại ngay. Sai 2 lần liên tiếp tự mở Hint Cấp 1.
 
 ### 2.3. Phím tắt bắt buộc (Windows)

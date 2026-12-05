@@ -33,6 +33,7 @@ export const UNIFIED_SCHEMA_STATEMENTS: readonly string[] = [
     example_cn TEXT,
     example_vi TEXT,
     hsk_level INTEGER,
+    image_data TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
@@ -50,10 +51,18 @@ export const UNIFIED_SCHEMA_STATEMENTS: readonly string[] = [
     lapses INTEGER NOT NULL DEFAULT 0,
     next_review_at TEXT NOT NULL,
     last_reviewed_at TEXT,
+    image_status TEXT NOT NULL DEFAULT 'new',
+    image_ease_factor REAL NOT NULL DEFAULT 2.5,
+    image_interval_days REAL NOT NULL DEFAULT 0,
+    image_repetitions INTEGER NOT NULL DEFAULT 0,
+    image_lapses INTEGER NOT NULL DEFAULT 0,
+    image_next_review_at TEXT,
+    image_last_reviewed_at TEXT,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   );`,
   `CREATE INDEX IF NOT EXISTS idx_srs_due ON srs_progress(user_id, next_review_at);`,
+  `CREATE INDEX IF NOT EXISTS idx_srs_image_due ON srs_progress(user_id, image_next_review_at);`,
 
   `CREATE TABLE IF NOT EXISTS review_logs (
     id TEXT PRIMARY KEY,
@@ -61,6 +70,7 @@ export const UNIFIED_SCHEMA_STATEMENTS: readonly string[] = [
     vocab_id TEXT NOT NULL REFERENCES vocabularies(id),
     session_id TEXT NOT NULL,
     device_id TEXT NOT NULL,
+    card_mode TEXT NOT NULL DEFAULT 'word',
     quality INTEGER NOT NULL,
     hint_level_used INTEGER NOT NULL DEFAULT 0,
     response_time_ms INTEGER NOT NULL,
@@ -75,6 +85,7 @@ export const UNIFIED_SCHEMA_STATEMENTS: readonly string[] = [
     schedule_days_json TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
     words_per_session INTEGER NOT NULL DEFAULT 10,
     new_words_per_day INTEGER NOT NULL DEFAULT 15,
+    max_interval_days INTEGER NOT NULL DEFAULT 365,
     strict_mode INTEGER NOT NULL DEFAULT 0,
     ignore_vn_diacritics INTEGER NOT NULL DEFAULT 0,
     auto_play_audio INTEGER NOT NULL DEFAULT 1,

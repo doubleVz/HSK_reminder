@@ -91,6 +91,18 @@ export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
       'cap do',
       'level',
     ]),
+    imageData: findMatchingHeader(headers, [
+      'image_data',
+      'imagedata',
+      'image',
+      'hình ảnh',
+      'hinh anh',
+      'ảnh',
+      'anh',
+      'photo',
+      'picture',
+      'img',
+    ]),
   };
 }
 
@@ -227,6 +239,7 @@ export function validateMappedRows(
     exampleCn: mapping.exampleCn ? row[mapping.exampleCn] : null,
     exampleVi: mapping.exampleVi ? row[mapping.exampleVi] : null,
     hskLevel: mapping.hskLevel ? row[mapping.hskLevel] : null,
+    imageData: mapping.imageData ? row[mapping.imageData] : null,
   }));
 
   return validateImportRows(mappedInputs);

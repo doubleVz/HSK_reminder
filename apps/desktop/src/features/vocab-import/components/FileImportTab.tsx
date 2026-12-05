@@ -11,7 +11,9 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  ImagePlus,
   Play,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -28,6 +30,10 @@ import { Input } from '@/shared/components/ui/input';
 import { buildDeckReviewRoute, ROUTES } from '@/shared/constants/routes';
 import { cn } from '@/shared/lib/cn';
 import { isTauriRuntime } from '@/shared/lib/tauri';
+import {
+  normalizeImageStem,
+  processAndResizeVocabImage,
+} from '@/shared/utils/imageProcessor';
 import { useDecksQuery, useVocabMutations } from '../hooks/useVocabManager';
 import type {
   BulkImportResult,
@@ -57,11 +63,15 @@ const MAPPING_FIELDS: MappingField[] = [
   { key: 'exampleCn', label: 'Ví dụ tiếng Trung' },
   { key: 'exampleVi', label: 'Nghĩa ví dụ' },
   { key: 'hskLevel', label: 'Cấp độ HSK' },
+  { key: 'imageData', label: 'Cột Ảnh (URL / tên file)' },
 ];
 
 export function FileImportTab(): ReactElement {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const batchImageInputRef = useRef<HTMLInputElement>(null);
+  const rowImageInputRef = useRef<HTMLInputElement>(null);
+  const activeRowNumberRef = useRef<number | null>(null);
   const { data: decks = [] } = useDecksQuery();
   const { bulkImportMutation } = useVocabMutations();
 
@@ -75,7 +85,11 @@ export function FileImportTab(): ReactElement {
     exampleCn: '',
     exampleVi: '',
     hskLevel: '',
+    imageData: '',
   });
+  const [rowImages, setRowImages] = useState<Record<number, string>>({});
+  const [imageBatchNotice, setImageBatchNotice] = useState<string | null>(null);
+  const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [targetMode, setTargetMode] = useState<'new' | 'existing'>('new');
   const [selectedDeckId, setSelectedDeckId] = useState<string>('');
@@ -91,6 +105,8 @@ export function FileImportTab(): ReactElement {
     setParseError(null);
     setImportResult(null);
     setSubmitError(null);
+    setRowImages({});
+    setImageBatchNotice(null);
 
     try {
       const table = await parseVocabFile(file);
@@ -99,18 +115,49 @@ export function FileImportTab(): ReactElement {
         setParsedTable(null);
         return;
       }
+      const detected = autoDetectColumnMapping(table.headers);
       setParsedTable(table);
-      setMapping(autoDetectColumnMapping(table.headers));
+      setMapping(detected);
 
       const baseName = file.name.replace(/\.[^.]+$/, '').trim();
       if (!newDeckName && baseName) {
         setNewDeckName(baseName);
+      }
+
+      if (detected.imageData) {
+        const inlineEntries = table.rows
+          .map((row, idx) => ({
+            rowNumber: idx + 1,
+            raw: row[detected.imageData]?.trim() ?? '',
+          }))
+          .filter(
+            (item) =>
+              item.raw.startsWith('data:image/') ||
+              item.raw.startsWith('http://') ||
+              item.raw.startsWith('https://'),
+          );
+
+        if (inlineEntries.length > 0) {
+          setIsProcessingImages(true);
+          const processedMap: Record<number, string> = {};
+          for (const item of inlineEntries) {
+            try {
+              const processed = await processAndResizeVocabImage(item.raw);
+              processedMap[item.rowNumber] = processed.dataUrl;
+            } catch {
+              // Ignore invalid/blocked inline URL cleanly; image remains optional.
+            }
+          }
+          setRowImages(processedMap);
+          setIsProcessingImages(false);
+        }
       }
     } catch (err: unknown) {
       setParseError(
         err instanceof Error ? err.message : 'Không thể đọc file đã chọn.',
       );
       setParsedTable(null);
+      setIsProcessingImages(false);
     }
   };
 
@@ -140,6 +187,85 @@ export function FileImportTab(): ReactElement {
 
   const previewRows = validation.validatedRows.slice(0, 20);
 
+  const handleBatchImagesSelected = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length === 0 || !parsedTable) return;
+
+    setIsProcessingImages(true);
+    setImageBatchNotice(null);
+
+    try {
+      const processedByStem = new Map<string, string>();
+      let processedCount = 0;
+
+      for (const file of files) {
+        try {
+          const result = await processAndResizeVocabImage(file);
+          processedByStem.set(normalizeImageStem(file.name), result.dataUrl);
+          processedCount += 1;
+        } catch {
+          // Skip invalid non-image files cleanly.
+        }
+      }
+
+      let matchedCount = 0;
+      const nextImages: Record<number, string> = { ...rowImages };
+
+      for (const row of validation.validatedRows) {
+        const rawRef = mapping.imageData
+          ? parsedTable.rows[row.rowNumber - 1]?.[mapping.imageData] ?? ''
+          : '';
+        const candidates = [
+          rawRef ? normalizeImageStem(rawRef) : '',
+          normalizeImageStem(row.entry.hanzi),
+          normalizeImageStem(row.entry.pinyin),
+          normalizeImageStem(row.entry.meaningVi.split(/[;/,]/)[0] ?? ''),
+        ].filter((c) => c.length > 0);
+
+        const matchedKey = candidates.find((key) => processedByStem.has(key));
+        if (matchedKey) {
+          nextImages[row.rowNumber] = processedByStem.get(matchedKey) as string;
+          matchedCount += 1;
+        }
+      }
+
+      setRowImages(nextImages);
+      setImageBatchNotice(
+        `Đã lọc & resize đồng bộ 400×300 px cho ${processedCount} ảnh (tự ghép ${matchedCount} từ trong danh sách).`,
+      );
+    } finally {
+      setIsProcessingImages(false);
+    }
+  };
+
+  const handleSingleRowImageSelected = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> => {
+    const file = event.target.files?.[0];
+    const targetRowNumber = activeRowNumberRef.current;
+    event.target.value = '';
+    if (!file || targetRowNumber === null) return;
+
+    setIsProcessingImages(true);
+    try {
+      const result = await processAndResizeVocabImage(file);
+      setRowImages((prev) => ({
+        ...prev,
+        [targetRowNumber]: result.dataUrl,
+      }));
+    } catch (err: unknown) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Không thể xử lý ảnh đã chọn.',
+      );
+    } finally {
+      setIsProcessingImages(false);
+      activeRowNumberRef.current = null;
+    }
+  };
+
   const handleImportSubmit = async (): Promise<void> => {
     setSubmitError(null);
     setImportResult(null);
@@ -166,13 +292,24 @@ export function FileImportTab(): ReactElement {
       return;
     }
 
+    const itemsWithImages = validation.validatedRows
+      .filter((row) => row.valid)
+      .map((row) => ({
+        ...row.entry,
+        imageData:
+          rowImages[row.rowNumber] ??
+          (row.entry.imageData?.startsWith('data:image/')
+            ? row.entry.imageData
+            : null),
+      }));
+
     try {
       const result = await bulkImportMutation.mutateAsync({
         deckId: targetMode === 'existing' ? selectedDeckId : null,
         newDeckName: targetMode === 'new' ? newDeckName.trim() : null,
         source: 'user',
         duplicateStrategy,
-        items: validation.validEntries,
+        items: itemsWithImages,
       });
       setImportResult(result);
     } catch (err: unknown) {
@@ -320,12 +457,57 @@ export function FileImportTab(): ReactElement {
               </div>
             </CardHeader>
 
-            <CardContent>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3.5 py-2.5">
+                <div className="text-xs text-muted-foreground">
+                  <p className="font-medium text-foreground">
+                    Import ảnh minh họa (Tùy chọn — Tự động resize đồng bộ 400×300 px)
+                  </p>
+                  <p>
+                    Chọn nhiều ảnh cùng lúc (đặt tên theo Chữ Hán / Pinyin / cột Ảnh) hoặc gắn ảnh riêng cho từng từ ở bảng dưới.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isProcessingImages}
+                    onClick={() => batchImageInputRef.current?.click()}
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {isProcessingImages ? 'Đang lọc ảnh...' : 'Import ảnh hàng loạt'}
+                  </Button>
+                  <input
+                    ref={batchImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => void handleBatchImagesSelected(e)}
+                    className="hidden"
+                  />
+                  <input
+                    ref={rowImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleSingleRowImageSelected(e)}
+                    className="hidden"
+                  />
+                </div>
+              </div>
+
+              {imageBatchNotice && (
+                <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">
+                  {imageBatchNotice}
+                </div>
+              )}
+
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/50 text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2">#</th>
+                      <th className="px-3 py-2">Ảnh (400×300)</th>
                       <th className="px-3 py-2">Chữ Hán</th>
                       <th className="px-3 py-2">Pinyin</th>
                       <th className="px-3 py-2">Nghĩa tiếng Việt</th>
@@ -334,33 +516,75 @@ export function FileImportTab(): ReactElement {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {previewRows.map((row) => (
-                      <tr
-                        key={row.rowNumber}
-                        className={cn(!row.valid && 'bg-destructive/5')}
-                      >
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {row.rowNumber}
-                        </td>
-                        <td className="px-3 py-2 font-hanzi text-sm font-medium">
-                          {row.entry.hanzi || '—'}
-                        </td>
-                        <td className="px-3 py-2">{row.entry.pinyin || '—'}</td>
-                        <td className="px-3 py-2">
-                          {row.entry.meaningVi || '—'}
-                        </td>
-                        <td className="max-w-xs truncate px-3 py-2 font-hanzi">
-                          {row.entry.exampleCn || '—'}
-                        </td>
-                        <td className="px-3 py-2">
-                          {row.valid ? (
-                            <Badge variant="success">Hợp lệ</Badge>
-                          ) : (
-                            <Badge variant="destructive">{row.error}</Badge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {previewRows.map((row) => {
+                      const imgSrc = rowImages[row.rowNumber];
+                      return (
+                        <tr
+                          key={row.rowNumber}
+                          className={cn(!row.valid && 'bg-destructive/5')}
+                        >
+                          <td className="px-3 py-2 text-muted-foreground">
+                            {row.rowNumber}
+                          </td>
+                          <td className="px-3 py-2">
+                            {imgSrc ? (
+                              <div className="flex items-center gap-1.5">
+                                <img
+                                  src={imgSrc}
+                                  alt={row.entry.hanzi}
+                                  className="h-9 w-12 rounded border object-cover"
+                                />
+                                <button
+                                  type="button"
+                                  title="Xóa ảnh"
+                                  onClick={() =>
+                                    setRowImages((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[row.rowNumber];
+                                      return copy;
+                                    })
+                                  }
+                                  className="cursor-pointer rounded p-1 text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-[11px]"
+                                onClick={() => {
+                                  activeRowNumberRef.current = row.rowNumber;
+                                  rowImageInputRef.current?.click();
+                                }}
+                              >
+                                <ImagePlus className="h-3.5 w-3.5" />
+                                Chọn ảnh
+                              </Button>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-hanzi text-sm font-medium">
+                            {row.entry.hanzi || '—'}
+                          </td>
+                          <td className="px-3 py-2">{row.entry.pinyin || '—'}</td>
+                          <td className="px-3 py-2">
+                            {row.entry.meaningVi || '—'}
+                          </td>
+                          <td className="max-w-xs truncate px-3 py-2 font-hanzi">
+                            {row.entry.exampleCn || '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.valid ? (
+                              <Badge variant="success">Hợp lệ</Badge>
+                            ) : (
+                              <Badge variant="destructive">{row.error}</Badge>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

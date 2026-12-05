@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extractMeanings,
   maskMeaningHint,
+  matchImageAnswer,
   matchVietnameseAnswer,
 } from './answerMatcher';
 
@@ -59,5 +60,23 @@ describe('answerMatcher', () => {
 
   it('masks Vietnamese meaning for Hint Level 2', () => {
     expect(maskMeaningHint('học tập; học')).toBe('h__ t__');
+  });
+
+  it('matches image card answers by Vietnamese meaning, Hanzi, Traditional, or Pinyin', () => {
+    const target = {
+      hanzi: '苹果',
+      traditional: '蘋果',
+      pinyin: 'píng guǒ',
+      meaningVi: 'quả táo; táo',
+      ignoreVnDiacritics: true,
+    };
+
+    expect(matchImageAnswer('quả táo', target).isMatch).toBe(true);
+    expect(matchImageAnswer('qua tao', target).isMatch).toBe(true);
+    expect(matchImageAnswer('苹果', target).isMatch).toBe(true);
+    expect(matchImageAnswer('蘋果', target).isMatch).toBe(true);
+    expect(matchImageAnswer('pingguo', target).isMatch).toBe(true);
+    expect(matchImageAnswer('píng guǒ', target).isMatch).toBe(true);
+    expect(matchImageAnswer('quả cam', target).isMatch).toBe(false);
   });
 });

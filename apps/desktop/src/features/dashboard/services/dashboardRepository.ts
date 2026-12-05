@@ -168,31 +168,62 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 
   const [dueRows, totalNewRows, learnedTodayRows, leechRows] = await Promise.all([
     desktopStorageAdapter.query<CountRow>(
-      `SELECT COUNT(*) AS total
-       FROM srs_progress s
-       INNER JOIN vocabularies v ON v.id = s.vocab_id
-       INNER JOIN decks d ON d.id = v.deck_id
-       WHERE s.user_id = ?
-         AND d.is_active = 1
-         AND d.deleted_at IS NULL
-         AND v.deleted_at IS NULL
-         AND s.deleted_at IS NULL
-         AND s.status != 'new'
-         AND s.next_review_at <= ?`,
-      [userId, nowIso],
+      `SELECT (
+         SELECT COUNT(*)
+         FROM srs_progress s
+         INNER JOIN vocabularies v ON v.id = s.vocab_id
+         INNER JOIN decks d ON d.id = v.deck_id
+         WHERE s.user_id = ?
+           AND d.is_active = 1
+           AND d.deleted_at IS NULL
+           AND v.deleted_at IS NULL
+           AND s.deleted_at IS NULL
+           AND s.status != 'new'
+           AND s.next_review_at <= ?
+       ) + (
+         SELECT COUNT(*)
+         FROM srs_progress s
+         INNER JOIN vocabularies v ON v.id = s.vocab_id
+         INNER JOIN decks d ON d.id = v.deck_id
+         WHERE s.user_id = ?
+           AND d.is_active = 1
+           AND d.deleted_at IS NULL
+           AND v.deleted_at IS NULL
+           AND s.deleted_at IS NULL
+           AND v.image_data IS NOT NULL
+           AND TRIM(v.image_data) != ''
+           AND s.image_status != 'new'
+           AND COALESCE(s.image_next_review_at, s.next_review_at) <= ?
+       ) AS total`,
+      [userId, nowIso, userId, nowIso],
     ),
     desktopStorageAdapter.query<CountRow>(
-      `SELECT COUNT(*) AS total
-       FROM srs_progress s
-       INNER JOIN vocabularies v ON v.id = s.vocab_id
-       INNER JOIN decks d ON d.id = v.deck_id
-       WHERE s.user_id = ?
-         AND d.is_active = 1
-         AND d.deleted_at IS NULL
-         AND v.deleted_at IS NULL
-         AND s.deleted_at IS NULL
-         AND s.status = 'new'`,
-      [userId],
+      `SELECT (
+         SELECT COUNT(*)
+         FROM srs_progress s
+         INNER JOIN vocabularies v ON v.id = s.vocab_id
+         INNER JOIN decks d ON d.id = v.deck_id
+         WHERE s.user_id = ?
+           AND d.is_active = 1
+           AND d.deleted_at IS NULL
+           AND v.deleted_at IS NULL
+           AND s.deleted_at IS NULL
+           AND s.status = 'new'
+       ) + (
+         SELECT COUNT(*)
+         FROM srs_progress s
+         INNER JOIN vocabularies v ON v.id = s.vocab_id
+         INNER JOIN decks d ON d.id = v.deck_id
+         WHERE s.user_id = ?
+           AND d.is_active = 1
+           AND d.deleted_at IS NULL
+           AND v.deleted_at IS NULL
+           AND s.deleted_at IS NULL
+           AND v.image_data IS NOT NULL
+           AND TRIM(v.image_data) != ''
+           AND s.image_status = 'new'
+       ) AS total`,
+      [userId, userId],
     ),
     desktopStorageAdapter.query<CountRow>(
       `SELECT COUNT(DISTINCT r1.vocab_id) AS total
