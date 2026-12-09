@@ -36,6 +36,8 @@ export interface ReviewableDeckSummary {
   isActive: boolean;
   vocabCount: number;
   dueCount: number;
+  reviewedInCycleCount: number;
+  remainingInCycleCount: number;
 }
 
 export interface SubmitReviewAnswerInput {

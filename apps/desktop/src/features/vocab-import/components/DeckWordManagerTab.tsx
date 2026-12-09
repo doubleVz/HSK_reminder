@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { DeckPracticePickerDialog } from '@/features/review';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -63,6 +64,7 @@ export function DeckWordManagerTab(): ReactElement {
   const wordImageInputRef = useRef<HTMLInputElement>(null);
   const { data: decks = [], isLoading: decksLoading } = useDecksQuery();
   const [selectedDeckId, setSelectedDeckId] = useState<string>('');
+  const [practiceDeckId, setPracticeDeckId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
@@ -249,9 +251,7 @@ export function DeckWordManagerTab(): ReactElement {
                       size="sm"
                       variant="secondary"
                       disabled={deck.vocabCount === 0}
-                      onClick={() =>
-                        navigate(buildDeckReviewRoute(deck.id, ROUTES.IMPORT))
-                      }
+                      onClick={() => setPracticeDeckId(deck.id)}
                     >
                       <Play className="h-3.5 w-3.5" />
                       Ôn tập theo bộ
@@ -673,6 +673,15 @@ export function DeckWordManagerTab(): ReactElement {
           </form>
         )}
       </Dialog>
+
+      <DeckPracticePickerDialog
+        open={Boolean(practiceDeckId)}
+        initialDeckId={practiceDeckId}
+        onClose={() => setPracticeDeckId(null)}
+        onSelectDeck={(deckId, limit) =>
+          navigate(buildDeckReviewRoute(deckId, ROUTES.IMPORT, limit))
+        }
+      />
     </div>
   );
 }

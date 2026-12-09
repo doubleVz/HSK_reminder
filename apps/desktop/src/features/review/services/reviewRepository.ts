@@ -233,48 +233,178 @@ function toReviewCards(
   }));
 }
 
+function getDeckCyclePrefKey(userId: string, deckId: string): string {
+  return `deck_cycle_done:${userId}:${deckId}`;
+}
+
+function parseCompletedVocabIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function loadDeckCycleCompletedSet(
+  userId: string,
+  deckId: string,
+): Promise<Set<string>> {
+  const rows = await desktopStorageAdapter.query<{ value: string } & SqlRow>(
+    'SELECT value FROM device_preferences WHERE key = ?',
+    [getDeckCyclePrefKey(userId, deckId)],
+  );
+  return new Set(parseCompletedVocabIds(rows[0]?.value));
+}
+
+async function saveDeckCycleCompletedSet(
+  userId: string,
+  deckId: string,
+  completedIds: ReadonlySet<string>,
+): Promise<void> {
+  const key = getDeckCyclePrefKey(userId, deckId);
+  if (completedIds.size === 0) {
+    await desktopStorageAdapter.execute(
+      'DELETE FROM device_preferences WHERE key = ?',
+      [key],
+    );
+    return;
+  }
+  await desktopStorageAdapter.execute(
+    `INSERT INTO device_preferences (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [key, JSON.stringify(Array.from(completedIds))],
+  );
+}
+
+export async function markDeckCycleWordCompleted(
+  userId: string,
+  deckId: string,
+  vocabId: string,
+): Promise<void> {
+  const [completedSet, activeRows] = await Promise.all([
+    loadDeckCycleCompletedSet(userId, deckId),
+    desktopStorageAdapter.query<{ id: string } & SqlRow>(
+      `SELECT id FROM vocabularies
+       WHERE deck_id = ? AND user_id = ? AND deleted_at IS NULL`,
+      [deckId, userId],
+    ),
+  ]);
+
+  const activeIds = new Set(activeRows.map((row) => row.id));
+  if (!activeIds.has(vocabId)) {
+    return;
+  }
+
+  completedSet.add(vocabId);
+  const validCompleted = new Set(
+    Array.from(completedSet).filter((id) => activeIds.has(id)),
+  );
+
+  // If every word in the deck has been answered correctly in this cycle, reset for the next cycle.
+  if (activeIds.size > 0 && validCompleted.size >= activeIds.size) {
+    await saveDeckCycleCompletedSet(userId, deckId, new Set());
+    return;
+  }
+
+  await saveDeckCycleCompletedSet(userId, deckId, validCompleted);
+}
+
+export async function resetDeckCycleProgress(deckId: string): Promise<void> {
+  const { userId } = await loadReviewRuntimeContext();
+  await saveDeckCycleCompletedSet(userId, deckId, new Set());
+}
+
 export async function listReviewableDecks(): Promise<ReviewableDeckSummary[]> {
   const { userId } = await loadReviewRuntimeContext();
   const nowIso = new Date().toISOString();
+  const cycleKeyPrefix = `deck_cycle_done:${userId}:`;
 
-  const rows = await desktopStorageAdapter.query<ReviewableDeckRow>(
-    `SELECT d.id, d.name, COALESCE(d.description, '') AS description,
-            d.is_active,
-            COUNT(v.id) AS vocab_count,
-            SUM(
-              (CASE
-                WHEN v.id IS NOT NULL AND (s.status = 'new' OR s.next_review_at <= ?)
-                THEN 1 ELSE 0
-              END) +
-              (CASE
-                WHEN v.id IS NOT NULL
-                  AND v.image_data IS NOT NULL
-                  AND TRIM(v.image_data) != ''
-                  AND (COALESCE(s.image_status, 'new') = 'new' OR COALESCE(s.image_next_review_at, s.next_review_at) <= ?)
-                THEN 1 ELSE 0
-              END)
-            ) AS due_count
-     FROM decks d
-     LEFT JOIN vocabularies v ON v.deck_id = d.id AND v.deleted_at IS NULL
-     LEFT JOIN srs_progress s ON s.vocab_id = v.id AND s.deleted_at IS NULL
-     WHERE d.user_id = ? AND d.deleted_at IS NULL
-     GROUP BY d.id
-     ORDER BY d.created_at DESC`,
-    [nowIso, nowIso, userId],
-  );
+  const [rows, cyclePrefRows, activeVocabRows] = await Promise.all([
+    desktopStorageAdapter.query<ReviewableDeckRow>(
+      `SELECT d.id, d.name, COALESCE(d.description, '') AS description,
+              d.is_active,
+              COUNT(v.id) AS vocab_count,
+              SUM(
+                (CASE
+                  WHEN v.id IS NOT NULL AND (s.status = 'new' OR s.next_review_at <= ?)
+                  THEN 1 ELSE 0
+                END) +
+                (CASE
+                  WHEN v.id IS NOT NULL
+                    AND v.image_data IS NOT NULL
+                    AND TRIM(v.image_data) != ''
+                    AND (COALESCE(s.image_status, 'new') = 'new' OR COALESCE(s.image_next_review_at, s.next_review_at) <= ?)
+                  THEN 1 ELSE 0
+                END)
+              ) AS due_count
+       FROM decks d
+       LEFT JOIN vocabularies v ON v.deck_id = d.id AND v.deleted_at IS NULL
+       LEFT JOIN srs_progress s ON s.vocab_id = v.id AND s.deleted_at IS NULL
+       WHERE d.user_id = ? AND d.deleted_at IS NULL
+       GROUP BY d.id
+       ORDER BY d.created_at DESC`,
+      [nowIso, nowIso, userId],
+    ),
+    desktopStorageAdapter.query<{ key: string; value: string } & SqlRow>(
+      'SELECT key, value FROM device_preferences WHERE key LIKE ?',
+      [`${cycleKeyPrefix}%`],
+    ),
+    desktopStorageAdapter.query<{ id: string; deck_id: string } & SqlRow>(
+      `SELECT id, deck_id FROM vocabularies
+       WHERE user_id = ? AND deleted_at IS NULL`,
+      [userId],
+    ),
+  ]);
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    isActive: Number(row.is_active) !== 0,
-    vocabCount: Number(row.vocab_count),
-    dueCount: Number(row.due_count ?? 0),
-  }));
+  const activeIdsByDeck = new Map<string, Set<string>>();
+  for (const row of activeVocabRows) {
+    let set = activeIdsByDeck.get(row.deck_id);
+    if (!set) {
+      set = new Set<string>();
+      activeIdsByDeck.set(row.deck_id, set);
+    }
+    set.add(row.id);
+  }
+
+  const completedByDeck = new Map<string, string[]>();
+  for (const pref of cyclePrefRows) {
+    const deckId = pref.key.slice(cycleKeyPrefix.length);
+    completedByDeck.set(deckId, parseCompletedVocabIds(pref.value));
+  }
+
+  return rows.map((row) => {
+    const vocabCount = Number(row.vocab_count);
+    const activeIds = activeIdsByDeck.get(row.id) ?? new Set<string>();
+    const rawCompleted = completedByDeck.get(row.id) ?? [];
+    const reviewedInCycleCount = rawCompleted.filter((id) => activeIds.has(id)).length;
+    const remainingInCycleCount =
+      vocabCount === 0
+        ? 0
+        : reviewedInCycleCount >= vocabCount
+          ? vocabCount
+          : Math.max(0, vocabCount - reviewedInCycleCount);
+
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      isActive: Number(row.is_active) !== 0,
+      vocabCount,
+      dueCount: Number(row.due_count ?? 0),
+      reviewedInCycleCount:
+        reviewedInCycleCount >= vocabCount ? 0 : reviewedInCycleCount,
+      remainingInCycleCount,
+    };
+  });
 }
 
 export async function startDesktopReviewSession(options?: {
   deckId?: string;
+  limit?: number | null;
 }): Promise<DesktopReviewSession> {
   const ctx = await loadReviewRuntimeContext();
   const requestedDeckId = options?.deckId?.trim();
@@ -290,25 +420,42 @@ export async function startDesktopReviewSession(options?: {
       throw new Error('Không tìm thấy bộ từ vựng đã chọn để ôn tập.');
     }
 
-    const candidateRows = await desktopStorageAdapter.query<CandidateRow>(
-      `SELECT v.id AS vocab_id, d.name AS deck_name, v.hanzi, v.traditional, v.pinyin,
-              v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
-              COALESCE(s.status, 'new') AS status,
-              COALESCE(s.next_review_at, v.created_at) AS next_review_at,
-              COALESCE(s.image_status, 'new') AS image_status,
-              COALESCE(s.image_next_review_at, v.created_at) AS image_next_review_at
-       FROM vocabularies v
-       INNER JOIN decks d ON d.id = v.deck_id
-       LEFT JOIN srs_progress s ON s.vocab_id = v.id
-       WHERE v.deck_id = ?
-         AND v.user_id = ?
-         AND d.deleted_at IS NULL
-         AND v.deleted_at IS NULL
-         AND (s.vocab_id IS NULL OR s.deleted_at IS NULL)`,
-      [requestedDeckId, ctx.userId],
-    );
+    const [candidateRows, storedCompletedSet] = await Promise.all([
+      desktopStorageAdapter.query<CandidateRow>(
+        `SELECT v.id AS vocab_id, d.name AS deck_name, v.hanzi, v.traditional, v.pinyin,
+                v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
+                COALESCE(s.status, 'new') AS status,
+                COALESCE(s.next_review_at, v.created_at) AS next_review_at,
+                COALESCE(s.image_status, 'new') AS image_status,
+                COALESCE(s.image_next_review_at, v.created_at) AS image_next_review_at
+         FROM vocabularies v
+         INNER JOIN decks d ON d.id = v.deck_id
+         LEFT JOIN srs_progress s ON s.vocab_id = v.id
+         WHERE v.deck_id = ?
+           AND v.user_id = ?
+           AND d.deleted_at IS NULL
+           AND v.deleted_at IS NULL
+           AND (s.vocab_id IS NULL OR s.deleted_at IS NULL)`,
+        [requestedDeckId, ctx.userId],
+      ),
+      loadDeckCycleCompletedSet(ctx.userId, requestedDeckId),
+    ]);
 
-    const cards = toReviewCards(buildDeckReviewQueue(mapCandidateRows(candidateRows)));
+    const activeVocabIds = new Set(candidateRows.map((row) => row.vocab_id));
+    let validCompletedIds = Array.from(storedCompletedSet).filter((id) =>
+      activeVocabIds.has(id),
+    );
+    if (activeVocabIds.size > 0 && validCompletedIds.length >= activeVocabIds.size) {
+      await saveDeckCycleCompletedSet(ctx.userId, requestedDeckId, new Set());
+      validCompletedIds = [];
+    }
+
+    const cards = toReviewCards(
+      buildDeckReviewQueue(mapCandidateRows(candidateRows), {
+        completedVocabIds: validCompletedIds,
+        limit: options?.limit,
+      }),
+    );
     await setSchedulerReviewActive(cards.length > 0);
 
     return {

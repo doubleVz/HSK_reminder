@@ -120,6 +120,34 @@ describe('queueBuilder', () => {
     expect([...ids].sort()).toEqual(['future-1', 'learning-1', 'mastered-1', 'new-1']);
   });
 
+  it('picks one card per word (word or image), excludes completed words until cycle finishes, and respects batch limit', () => {
+    const candidates = [
+      { vocabId: 'v1', cardMode: 'word' as const, status: 'new' as const, nextReviewAt: '2026-12-01T00:00:00Z' },
+      { vocabId: 'v1', cardMode: 'image' as const, status: 'new' as const, nextReviewAt: '2026-12-01T00:00:00Z' },
+      { vocabId: 'v2', cardMode: 'word' as const, status: 'review' as const, nextReviewAt: '2099-01-01T00:00:00Z' },
+      { vocabId: 'v3', cardMode: 'word' as const, status: 'mastered' as const, nextReviewAt: '2099-01-01T00:00:00Z' },
+      { vocabId: 'v3', cardMode: 'image' as const, status: 'mastered' as const, nextReviewAt: '2099-01-01T00:00:00Z' },
+    ];
+
+    // v1 already completed in current cycle -> only v2 and v3 remain; limit 1 picks 1 word
+    const batch = buildDeckReviewQueue(candidates, {
+      completedVocabIds: ['v1'],
+      limit: 1,
+      random: () => 0.75,
+    });
+    expect(batch).toHaveLength(1);
+    expect(['v2', 'v3']).toContain(batch[0]?.vocabId);
+
+    // When all words are completed -> resets cycle and includes all 3 distinct words (1 card each)
+    const resetBatch = buildDeckReviewQueue(candidates, {
+      completedVocabIds: ['v1', 'v2', 'v3'],
+      random: () => 0.9,
+    });
+    expect(resetBatch).toHaveLength(3);
+    expect(resetBatch.map((c) => c.vocabId).sort()).toEqual(['v1', 'v2', 'v3']);
+    expect(resetBatch.find((c) => c.vocabId === 'v1')?.cardMode).toBe('image');
+  });
+
   it('enforces configurable maxIntervalDays cap in calculateNextSrs and recalculates existing tracks', () => {
     const nowMs = Date.UTC(2026, 11, 4, 8, 0, 0);
     const capped = calculateNextSrs(

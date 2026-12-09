@@ -10,18 +10,18 @@
   * Mapping cột tự động (`hanzi`, `pinyin`, `meaning_vi`, `example_cn`, `example_vi`, `image_data`) và cho phép chỉnh tay.
   * **Import & Bộ lọc chuẩn hóa ảnh (`imageProcessor.ts`):** Ảnh là tùy chọn (có từ có ảnh, có từ không). Hỗ trợ chọn nhiều ảnh hàng loạt (tự ghép theo tên file/Chữ Hán/Pinyin/cột Ảnh) hoặc chọn ảnh trực tiếp từng dòng. Mọi ảnh import đều đi qua bộ lọc Canvas crop giữa & resize đồng bộ đúng kích thước **`400×300 px`** (tỉ lệ `4:3`, WebP/JPEG nhẹ lưu trong SQLite `image_data`).
   * Sử dụng `validateImportRows()` từ `@hanzipop/core` để kiểm tra lỗi, phát hiện từ trùng (`Bỏ qua` hoặc `Cập nhật nghĩa`).
-  * Lưu hàng loạt vào SQLite + `sync_outbox` trong **1 Transaction duy nhất** và tự tạo `srs_progress` trạng thái `'new'` cho cả lịch Từ và lịch Ảnh. Hiển thị nút **"Ôn tập theo bộ"** ngay trong thông báo thành công để luyện tập ngay bộ vừa import.
+  * Lưu hàng loạt vào SQLite + `sync_outbox` trong **1 Transaction duy nhất** và tự tạo `srs_progress` trạng thái `'new'` cho cả lịch Từ và lịch Ảnh. Hiển thị nút **"Ôn tập theo bộ"** ngay trong thông báo thành công để mở dialog chọn ôn tất cả hoặc chọn số lượng từ trong đợt cho bộ vừa import.
 * **Tab 2 — Kho từ gợi ý của App (Built-in Suggested Decks):**
   * Tích hợp sẵn HSK 1, HSK 2, HSK 3 và Giao tiếp cơ bản (JSON đóng gói cục bộ). Cho xem trước danh sách và thêm vào lộ trình với 1 click.
 * **Tab 3 — Quản lý Bộ từ & Từ vựng:**
-  * Nút **"Ôn tập theo bộ"** trên từng dòng bộ từ để ôn toàn bộ các từ trong bộ đó; **nút "Xuất Excel" (`.xlsx`)** để xuất toàn bộ từ vựng của bộ từ đó; bật/tắt `is_active` cho từng bộ từ; tìm kiếm, thêm/sửa (hỗ trợ tải/đổi/xóa ảnh chuẩn hóa `400×300 px`)/xóa mềm (`deleted_at`) từng từ.
+  * Nút **"Ôn tập theo bộ"** trên từng dòng bộ từ (mở `DeckPracticePickerDialog` chọn **Ôn tất cả** hoặc **Chọn số lượng từ trong đợt**, không lặp lại từ đã trả lời đúng cho đến khi hết bộ); **nút "Xuất Excel" (`.xlsx`)** để xuất toàn bộ từ vựng của bộ từ đó; bật/tắt `is_active` cho từng bộ từ; tìm kiếm, thêm/sửa (hỗ trợ tải/đổi/xóa ảnh chuẩn hóa `400×300 px`)/xóa mềm (`deleted_at`) từng từ.
 
 ---
 
 ## 2. Feature: Dashboard Thống kê (`apps/desktop/src/features/dashboard/`)
 * **4 thẻ KPI tổng quan:**
   1. **Chuỗi ngày học (Streak):** Tính từ bảng `review_logs` (gộp chung tất cả thiết bị Windows + Mobile).
-  2. **Tiến độ hôm nay:** Số từ đã ôn / Số từ đến hạn + nút **"Ôn tập ngay"** và nút **"Ôn tập theo bộ"** (mở `DeckPracticePickerDialog` chọn bộ từ để ôn toàn bộ).
+  2. **Tiến độ hôm nay:** Số từ đã ôn / Số từ đến hạn + nút **"Ôn tập ngay"** và nút **"Ôn tập theo bộ"** (mở `DeckPracticePickerDialog` chọn bộ từ và chọn **Ôn tất cả** hoặc **Chọn số lượng từ trong đợt**).
   3. **Tổng từ đã thuộc (Mastered):** Tỷ lệ từ đạt trạng thái `'mastered'`.
   4. **Tỷ lệ chính xác 7 ngày (Retention Rate):** % trả lời đúng không xem đáp án.
 * **Biểu đồ phân bổ SRS (Donut/Bar):** `New`, `Learning`, `Review`, `Mastered`.

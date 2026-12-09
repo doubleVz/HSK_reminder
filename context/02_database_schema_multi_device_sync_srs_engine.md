@@ -192,9 +192,10 @@ Cài đặt tại `packages/core/src/srs/sm2Engine.ts` (kèm Unit Test).
    * Lấy tối đa $N = \text{words\_per\_session}$ thẻ đến hạn thuộc các bộ từ `is_active = 1` và `deleted_at IS NULL`.
    * Nếu thiếu ($K < N$), bổ sung thêm tối đa $\min(N - K, \text{remaining\_new\_words\_today})$ thẻ trạng thái `'new'`.
    * Xáo trộn ngẫu nhiên bằng **Fisher-Yates Shuffle** để popup mỗi ngày xen kẽ ngẫu nhiên cả thẻ Từ và thẻ Ảnh theo đúng lịch của từng loại.
-2. **Phiên ôn tập toàn bộ theo bộ (`buildDeckReviewQueue`):**
-   * Lấy toàn bộ 100% thẻ chưa xóa mềm (`deleted_at IS NULL`) thuộc `deck_id` được chọn (gồm cả thẻ Từ và thẻ Ảnh nếu từ có ảnh) — không giới hạn bởi `words_per_session`, `remaining_new_words_today`, `next_review_at` hay trạng thái `is_active`.
-   * Xáo trộn toàn bộ bằng **Fisher-Yates Shuffle**.
+2. **Phiên ôn tập theo bộ (`buildDeckReviewQueue`):**
+   * Nhóm các ứng viên chưa xóa mềm (`deleted_at IS NULL`) thuộc `deck_id` được chọn theo từng từ (`vocab_id`), không giới hạn bởi `words_per_session`, `remaining_new_words_today`, `next_review_at` hay trạng thái `is_active`.
+   * Loại trừ các `vocab_id` đã trả lời chính xác trong chu kỳ hiện tại của bộ từ (`completedVocabIds`, lưu theo thiết bị trong `device_preferences` với khóa `deck_cycle_done:<userId>:<deckId>`). Khi toàn bộ từ của bộ đã được ôn xong (`unreviewedGroups.length === 0`), chu kỳ tự động reset để bắt đầu vòng mới.
+   * Xáo trộn danh sách từ còn lại bằng **Fisher-Yates Shuffle**, cắt theo `limit` nếu người dùng chọn ôn theo số lượng trong đợt (hoặc lấy tất cả nếu chọn ôn toàn bộ), rồi chọn ngẫu nhiên 1 thẻ cho mỗi từ: **`word`** hoặc **`image`** (nếu từ có `image_data`).
 
 ---
 

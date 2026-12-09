@@ -6,6 +6,7 @@ import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import { isTauriRuntime } from '@/shared/lib/tauri';
 import { syncWithCloudNow } from '@/shared/services/desktopSyncService';
 import {
+  markDeckCycleWordCompleted,
   startDesktopReviewSession,
   submitDesktopReviewAnswer,
 } from '../services/reviewRepository';
@@ -54,6 +55,11 @@ export function useReviewSession() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedDeckId = searchParams.get('deckId')?.trim() || undefined;
+  const rawLimit = searchParams.get('limit')?.trim();
+  const requestedLimit =
+    rawLimit && Number.isFinite(Number(rawLimit)) && Number(rawLimit) > 0
+      ? Math.floor(Number(rawLimit))
+      : null;
   const rawReturnTo = searchParams.get('returnTo')?.trim() || ROUTES.DASHBOARD;
   const returnPath = useMemo(
     () => (ALLOWED_RETURN_ROUTES.has(rawReturnTo) ? rawReturnTo : ROUTES.DASHBOARD),
@@ -70,6 +76,7 @@ export function useReviewSession() {
     userId,
     deviceId,
     mode,
+    deckId,
     deckName,
     queue,
     totalInitialCards,
@@ -142,6 +149,7 @@ export function useReviewSession() {
     try {
       const session = await startDesktopReviewSession({
         deckId: requestedDeckId,
+        limit: requestedLimit,
       });
       initSession(session);
     } catch (err: unknown) {
@@ -151,7 +159,7 @@ export function useReviewSession() {
           : 'Không thể khởi tạo phiên ôn tập.',
       );
     }
-  }, [clearTimers, initSession, requestedDeckId, setError, setLoading]);
+  }, [clearTimers, initSession, requestedDeckId, requestedLimit, setError, setLoading]);
 
   useEffect(() => {
     void loadSession();
@@ -234,6 +242,14 @@ export function useReviewSession() {
       }).catch((err: unknown) => {
         console.error('Lỗi lưu kết quả ôn tập:', err);
       });
+
+      if (mode === 'deck_all' && deckId && result.passedCleanly) {
+        void markDeckCycleWordCompleted(userId, deckId, result.card.vocabId).catch(
+          (err: unknown) => {
+            console.error('Lỗi lưu tiến độ chu kỳ ôn tập theo bộ:', err);
+          },
+        );
+      }
     }
 
     advanceTimerRef.current = window.setTimeout(() => {
@@ -241,11 +257,13 @@ export function useReviewSession() {
     }, 1300);
   }, [
     currentCard,
+    deckId,
     deviceId,
     evaluateAnswer,
     feedbackState,
     finishCardTransition,
     inputValue,
+    mode,
     sessionId,
     userId,
   ]);

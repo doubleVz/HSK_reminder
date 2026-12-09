@@ -73,12 +73,17 @@ export function buildReviewQueue<T extends QueueCandidate>(
 }
 
 export interface BuildDeckQueueOptions {
+  /** Optional vocabIds already answered correctly in the current deck cycle. */
+  completedVocabIds?: readonly string[] | ReadonlySet<string>;
+  /** Optional number of words to pick for this batch; omit or <= 0 for all remaining. */
+  limit?: number | null;
   random?: () => number;
 }
 
 /**
- * Builds a full-deck practice queue containing every candidate word in the deck
- * regardless of SRS due date, daily quota, or session size limits.
+ * Builds a deck practice queue of distinct words (randomly choosing word or image prompt
+ * when a word has an image), excluding words already completed in the current deck cycle
+ * until every word in the deck has been reviewed.
  */
 export function buildDeckReviewQueue<T extends QueueCandidate>(
   candidates: readonly T[],
@@ -87,5 +92,47 @@ export function buildDeckReviewQueue<T extends QueueCandidate>(
   if (candidates.length === 0) {
     return [];
   }
-  return fisherYatesShuffle(candidates, options.random ?? Math.random);
+
+  const random = options.random ?? Math.random;
+  const groupedByVocab = new Map<string, T[]>();
+  for (const candidate of candidates) {
+    const existing = groupedByVocab.get(candidate.vocabId);
+    if (existing) {
+      existing.push(candidate);
+    } else {
+      groupedByVocab.set(candidate.vocabId, [candidate]);
+    }
+  }
+
+  const completedSet =
+    options.completedVocabIds instanceof Set
+      ? options.completedVocabIds
+      : new Set(options.completedVocabIds ?? []);
+
+  const allGroups = Array.from(groupedByVocab.entries());
+  const unreviewedGroups = allGroups.filter(
+    ([vocabId]) => !completedSet.has(vocabId),
+  );
+  const activeGroups = unreviewedGroups.length > 0 ? unreviewedGroups : allGroups;
+
+  const shuffledGroups = fisherYatesShuffle(activeGroups, random);
+  const normalizedLimit =
+    typeof options.limit === 'number' && Number.isFinite(options.limit)
+      ? Math.floor(options.limit)
+      : 0;
+  const selectedGroups =
+    normalizedLimit > 0
+      ? shuffledGroups.slice(0, normalizedLimit)
+      : shuffledGroups;
+
+  return selectedGroups.map(([, groupCards]) => {
+    if (groupCards.length === 1) {
+      return groupCards[0];
+    }
+    const pickedIndex = Math.min(
+      groupCards.length - 1,
+      Math.floor(random() * groupCards.length),
+    );
+    return groupCards[pickedIndex] ?? groupCards[0];
+  });
 }

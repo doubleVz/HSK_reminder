@@ -17,6 +17,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { DeckPracticePickerDialog } from '@/features/review';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -76,6 +77,7 @@ export function FileImportTab(): ReactElement {
   const { bulkImportMutation } = useVocabMutations();
 
   const [isDragging, setIsDragging] = useState(false);
+  const [practiceDeckId, setPracticeDeckId] = useState<string | null>(null);
   const [parsedTable, setParsedTable] = useState<RawParsedTable | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({
     hanzi: '',
@@ -701,11 +703,7 @@ export function FileImportTab(): ReactElement {
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() =>
-                      navigate(
-                        buildDeckReviewRoute(importResult.deckId, ROUTES.IMPORT),
-                      )
-                    }
+                    onClick={() => setPracticeDeckId(importResult.deckId)}
                   >
                     <Play className="h-3.5 w-3.5" />
                     Ôn tập theo bộ
@@ -730,6 +728,15 @@ export function FileImportTab(): ReactElement {
           </Card>
         </>
       )}
+
+      <DeckPracticePickerDialog
+        open={Boolean(practiceDeckId)}
+        initialDeckId={practiceDeckId}
+        onClose={() => setPracticeDeckId(null)}
+        onSelectDeck={(deckId, limit) =>
+          navigate(buildDeckReviewRoute(deckId, ROUTES.IMPORT, limit))
+        }
+      />
     </div>
   );
 }

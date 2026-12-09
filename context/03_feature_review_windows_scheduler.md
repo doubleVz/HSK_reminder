@@ -80,8 +80,12 @@
 * `Ctrl + H`: Mở bậc gợi ý tiếp theo.
 * `Ctrl + Space`: Nghe lại phát âm tiếng Trung.
 
-### 2.4. Chế độ Ôn tập theo bộ (`mode = 'deck_all'` qua `/review?deckId=...&returnTo=...`)
+### 2.4. Chế độ Ôn tập theo bộ (`mode = 'deck_all'` qua `/review?deckId=...&returnTo=...&limit=...`)
 * Kích hoạt thủ công từ nút **"Ôn tập theo bộ"** trên Dashboard (`DeckPracticePickerDialog`), ngay sau khi Import thành công (`FileImportTab`), hoặc trực tiếp trên từng bộ từ tại tab Quản lý (`DeckWordManagerTab`).
-* Dùng `buildDeckReviewQueue()` từ `@hanzipop/core` để ôn **toàn bộ 100% từ vựng đã import trong bộ từ đó** (không lọc theo `next_review_at`, quota ngày, `words_per_session`, hoặc cờ `is_active`).
+* Trước khi vào phiên, dialog `DeckPracticePickerDialog` cho phép chọn giữa **2 chế độ**:
+  1. **Ôn tất cả:** Ôn toàn bộ các từ chưa hoàn thành trong chu kỳ hiện tại của bộ từ.
+  2. **Chọn số lượng từ muốn ôn trong đợt:** Chọn nhanh (5, 10, 20, 30) hoặc nhập số lượng tùy ý (tối đa bằng số từ còn lại trong chu kỳ).
+* Dùng `buildDeckReviewQueue()` từ `@hanzipop/core`: xáo trộn ngẫu nhiên các từ chưa ôn trong chu kỳ (không lọc theo `next_review_at`, quota ngày, `words_per_session`, hoặc cờ `is_active`), đồng thời với mỗi từ có ảnh đính kèm, chọn ngẫu nhiên hiển thị dạng **Từ (`word`)** hoặc **Ảnh (`image`)**.
+* Sau khi người dùng trả lời chính xác một từ trong phiên, hệ thống đánh dấu `vocab_id` đó đã ôn trong chu kỳ (`deck_cycle_done:<userId>:<deckId>`) để không xuất hiện lại ở các đợt tiếp theo cho đến khi ôn hết toàn bộ từ của bộ đó (lúc đó chu kỳ tự động đặt lại; người dùng cũng có thể bấm **Đặt lại chu kỳ** trong dialog).
 * Giao diện hiển thị nhãn **Ôn tập theo bộ: &lt;Tên bộ&gt;** và nút **Quay lại** thay cho nút **Hoãn 10p**.
 * Khi hoàn thành (hoặc bấm Quay lại), tự giải phóng trạng thái scheduler và điều hướng về màn hình trước (`returnTo`) thay vì ẩn cửa sổ xuống System Tray.

@@ -70,8 +70,8 @@ export function DashboardPage(): ReactElement {
       <DeckPracticePickerDialog
         open={deckPickerOpen}
         onClose={() => setDeckPickerOpen(false)}
-        onSelectDeck={(deckId) =>
-          navigate(buildDeckReviewRoute(deckId, ROUTES.DASHBOARD))
+        onSelectDeck={(deckId, limit) =>
+          navigate(buildDeckReviewRoute(deckId, ROUTES.DASHBOARD, limit))
         }
       />
 
