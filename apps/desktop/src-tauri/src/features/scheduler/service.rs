@@ -100,6 +100,7 @@ impl SchedulerState {
         now_local: DateTime<Local>,
         now_utc: DateTime<Utc>,
         config: &SchedulerScheduleConfig,
+        persisted_trigger_key: Option<&str>,
     ) -> AppResult<Option<String>> {
         let mut guard = self
             .0
@@ -141,7 +142,10 @@ impl SchedulerState {
         }
 
         let trigger_key = now_local.format("%Y-%m-%d %H:%M").to_string();
-        if guard.last_triggered_key.as_deref() == Some(trigger_key.as_str()) {
+        if guard.last_triggered_key.as_deref() == Some(trigger_key.as_str())
+            || persisted_trigger_key == Some(trigger_key.as_str())
+        {
+            guard.last_triggered_key = Some(trigger_key);
             return Ok(None);
         }
 
@@ -180,6 +184,34 @@ fn get_device_pref(conn: &Connection, key: &str) -> Option<String> {
     .optional()
     .ok()
     .flatten()
+}
+
+const LAST_TRIGGER_PREF_KEY: &str = "last_scheduler_trigger_key";
+
+fn save_last_triggered_key_conn(conn: &Connection, trigger_key: &str) -> AppResult<()> {
+    if !table_exists(conn, "device_preferences") {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO device_preferences (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![LAST_TRIGGER_PREF_KEY, trigger_key],
+    )?;
+    Ok(())
+}
+
+fn persist_last_triggered_key(app: &AppHandle, trigger_key: &str) {
+    if let Some(db_state) = app.try_state::<DbState>() {
+        let _ = db_state.with_conn(|conn| save_last_triggered_key_conn(conn, trigger_key));
+    }
+}
+
+fn load_persisted_trigger_key(app: &AppHandle) -> Option<String> {
+    let db_state = app.try_state::<DbState>()?;
+    db_state
+        .with_conn(|conn| Ok(get_device_pref(conn, LAST_TRIGGER_PREF_KEY)))
+        .ok()
+        .flatten()
 }
 
 pub fn get_always_on_top_pref(conn: &Connection) -> bool {
@@ -339,11 +371,16 @@ pub fn start_background_scheduler(app: AppHandle) {
 
             let now_local = Local::now();
             let now_utc = Utc::now();
+            let persisted_trigger_key = load_persisted_trigger_key(&app);
 
-            if let Ok(Some(trigger_key)) =
-                scheduler_state.should_check_due_words(now_local, now_utc, &config)
-            {
-                if scheduler_state.mark_triggered(trigger_key).is_ok() {
+            if let Ok(Some(trigger_key)) = scheduler_state.should_check_due_words(
+                now_local,
+                now_utc,
+                &config,
+                persisted_trigger_key.as_deref(),
+            ) {
+                if scheduler_state.mark_triggered(trigger_key.clone()).is_ok() {
+                    persist_last_triggered_key(&app, &trigger_key);
                     let _ = window::show_review_window(&app, config.always_on_top);
                     let _ = app.emit(
                         "scheduler:trigger-review",
@@ -353,4 +390,60 @@ pub fn start_background_scheduler(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        get_device_pref, save_last_triggered_key_conn, SchedulerScheduleConfig, SchedulerState,
+        LAST_TRIGGER_PREF_KEY,
+    };
+    use chrono::{Datelike, Local, Utc};
+    use rusqlite::Connection;
+
+    #[test]
+    fn prevents_duplicate_trigger_within_same_minute_even_across_state_restart() {
+        let conn = Connection::open_in_memory().expect("open sqlite");
+        conn.execute(
+            "CREATE TABLE device_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            [],
+        )
+        .expect("create device_preferences");
+
+        let now_local = Local::now();
+        let now_utc = Utc::now();
+        let hhmm = now_local.format("%H:%M").to_string();
+        let weekday = now_local.weekday().number_from_monday();
+
+        let config = SchedulerScheduleConfig {
+            schedule_times: vec![hhmm],
+            schedule_days: vec![weekday],
+            always_on_top: true,
+            new_words_per_day: 15,
+        };
+
+        let state1 = SchedulerState::new();
+        let first = state1
+            .should_check_due_words(now_local, now_utc, &config, None)
+            .expect("check first");
+        let trigger_key = first.expect("expected initial trigger");
+        state1
+            .mark_triggered(trigger_key.clone())
+            .expect("mark triggered");
+        save_last_triggered_key_conn(&conn, &trigger_key).expect("persist trigger key");
+
+        // Second check in the same process within the same minute must be ignored
+        let second = state1
+            .should_check_due_words(now_local, now_utc, &config, None)
+            .expect("check second");
+        assert!(second.is_none());
+
+        // Fresh SchedulerState (simulating app restart in the same minute) reading SQLite pref must also ignore
+        let persisted = get_device_pref(&conn, LAST_TRIGGER_PREF_KEY);
+        let state2 = SchedulerState::new();
+        let after_restart = state2
+            .should_check_due_words(now_local, now_utc, &config, persisted.as_deref())
+            .expect("check after restart");
+        assert!(after_restart.is_none());
+    }
 }

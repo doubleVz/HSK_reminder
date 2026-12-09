@@ -238,7 +238,7 @@ export function useReviewSession() {
 
     advanceTimerRef.current = window.setTimeout(() => {
       finishCardTransition();
-    }, 900);
+    }, 1300);
   }, [
     currentCard,
     deviceId,

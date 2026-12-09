@@ -14,7 +14,7 @@
 * **Tab 2 — Kho từ gợi ý của App (Built-in Suggested Decks):**
   * Tích hợp sẵn HSK 1, HSK 2, HSK 3 và Giao tiếp cơ bản (JSON đóng gói cục bộ). Cho xem trước danh sách và thêm vào lộ trình với 1 click.
 * **Tab 3 — Quản lý Bộ từ & Từ vựng:**
-  * Nút **"Ôn tập theo bộ"** trên từng dòng bộ từ để ôn toàn bộ các từ trong bộ đó; bật/tắt `is_active` cho từng bộ từ; tìm kiếm, thêm/sửa (hỗ trợ tải/đổi/xóa ảnh chuẩn hóa `400×300 px`)/xóa mềm (`deleted_at`) từng từ.
+  * Nút **"Ôn tập theo bộ"** trên từng dòng bộ từ để ôn toàn bộ các từ trong bộ đó; **nút "Xuất Excel" (`.xlsx`)** để xuất toàn bộ từ vựng của bộ từ đó; bật/tắt `is_active` cho từng bộ từ; tìm kiếm, thêm/sửa (hỗ trợ tải/đổi/xóa ảnh chuẩn hóa `400×300 px`)/xóa mềm (`deleted_at`) từng từ.
 
 ---
 
@@ -51,6 +51,6 @@ Chia rõ 2 nhóm dữ liệu để không xung đột khi đồng bộ đa thi�
 * **Quy tắc ôn tập:** Số từ/phiên (`3–30`, mặc định `10`), từ mới tối đa/ngày (`15`), **Mức trần chu kỳ lặp tối đa (`max_interval_days`, mặc định `365` ngày, `0` = không giới hạn) kèm tùy chọn áp dụng ngay để kéo các thẻ vượt trần về hàng đợi**, chế độ Nghiêm khắc (`Strict Mode`), cho phép gõ tiếng Việt không dấu, tự động phát âm thanh.
 
 ### 4.2. Nhóm Cục bộ theo thiết bị (`device_preferences` — Local Only)
-* **Tích hợp Windows:** Khởi động cùng Windows (`tauri-plugin-autostart`), luôn hiển thị trên cùng (`always_on_top`), nút **"Thử nghiệm Popup ngay"**.
+* **Tích hợp Windows:** Khởi động cùng Windows (`tauri-plugin-autostart`), luôn hiển thị trên cùng (`always_on_top`), **phím tắt toàn cục ẩn/mở nhanh cửa sổ (`toggle_window_shortcut`, mặc định `Ctrl+Shift+H`)**, nút **"Thử nghiệm Popup ngay"**.
 * **Giao diện:** Light / Dark / System.
 * **Cập nhật & Sao lưu:** Nút **"Kiểm tra cập nhật phiên bản"** (gọi `useAppUpdater`) và nút **Xuất Backup JSON/CSV**.

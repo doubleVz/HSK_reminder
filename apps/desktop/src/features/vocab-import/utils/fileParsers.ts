@@ -9,6 +9,7 @@ import type {
   ColumnMapping,
   ImportVocabEntry,
   RawParsedTable,
+  VocabItem,
 } from '../types/vocabImport.types';
 
 function normalizeHeader(value: string): string {
@@ -306,4 +307,41 @@ export function downloadSampleXlsx(): void {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   triggerDownload(blob, 'hanzipop_mau_tu_vung.xlsx');
+}
+
+export function exportDeckToXlsx(
+  deckName: string,
+  items: readonly VocabItem[],
+): void {
+  const rows = items.map((item) => ({
+    hanzi: item.hanzi,
+    traditional: item.traditional ?? '',
+    pinyin: item.pinyin,
+    meaning_vi: item.meaningVi,
+    example_cn: item.exampleCn ?? '',
+    example_vi: item.exampleVi ?? '',
+    hsk_level: item.hskLevel ?? '',
+    srs_status: item.srsStatus,
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Vocab');
+
+  const bytes = XLSX.write(workbook, {
+    bookType: 'xlsx',
+    type: 'array',
+  }) as ArrayBuffer;
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+
+  const safeDeckName =
+    deckName
+      .normalize('NFC')
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/\s+/g, '_') || 'bo_tu_vung';
+  const dateSuffix = new Date().toISOString().slice(0, 10);
+  triggerDownload(blob, `hanzipop_${safeDeckName}_${dateSuffix}.xlsx`);
 }

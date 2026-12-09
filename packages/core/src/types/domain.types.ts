@@ -98,7 +98,9 @@ export type DevicePreferenceKey =
   | 'always_on_top'
   | 'theme'
   | 'last_pulled_cursor'
-  | 'active_user_id';
+  | 'active_user_id'
+  | 'last_scheduler_trigger_key'
+  | 'toggle_window_shortcut';
 
 export interface ReviewCardItem {
   vocabId: string;

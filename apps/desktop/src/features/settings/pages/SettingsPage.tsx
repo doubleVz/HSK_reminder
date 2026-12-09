@@ -52,6 +52,49 @@ const MAX_INTERVAL_PRESETS = [
   { value: 0, label: 'Không giới hạn' },
 ] as const;
 
+const SHORTCUT_PRESETS = [
+  { value: 'Ctrl+Shift+H', label: 'Ctrl+Shift+H' },
+  { value: 'Alt+H', label: 'Alt+H' },
+  { value: 'Ctrl+Alt+H', label: 'Ctrl+Alt+H' },
+  { value: '', label: 'Tắt phím tắt' },
+] as const;
+
+function formatKeyboardShortcutEvent(
+  event: React.KeyboardEvent<HTMLInputElement>,
+): string | null {
+  const modifierKeys = new Set(['Control', 'Shift', 'Alt', 'Meta']);
+  if (modifierKeys.has(event.key)) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push('Ctrl');
+  if (event.altKey) parts.push('Alt');
+  if (event.shiftKey) parts.push('Shift');
+
+  let mainKey = '';
+  if (/^F([1-9]|1[0-2])$/i.test(event.key)) {
+    mainKey = event.key.toUpperCase();
+  } else if (event.code.startsWith('Key') && event.code.length === 4) {
+    mainKey = event.code.slice(3).toUpperCase();
+  } else if (event.code.startsWith('Digit') && event.code.length === 6) {
+    mainKey = event.code.slice(5);
+  } else if (event.code === 'Space') {
+    mainKey = 'Space';
+  } else if (event.key.length === 1 && /[a-z0-9]/i.test(event.key)) {
+    mainKey = event.key.toUpperCase();
+  }
+
+  if (!mainKey) {
+    return null;
+  }
+  if (parts.length === 0 && !mainKey.startsWith('F')) {
+    return null;
+  }
+
+  return [...parts, mainKey].join('+');
+}
+
 function downloadFile(content: string, filename: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -81,6 +124,7 @@ export function SettingsPage(): ReactElement {
     autostartWindows: DEFAULT_COMBINED_SETTINGS.autostartWindows,
     alwaysOnTop: DEFAULT_COMBINED_SETTINGS.alwaysOnTop,
     theme: DEFAULT_COMBINED_SETTINGS.theme,
+    toggleWindowShortcut: DEFAULT_COMBINED_SETTINGS.toggleWindowShortcut,
     applyCeilingToExisting: true,
   });
 
@@ -102,6 +146,7 @@ export function SettingsPage(): ReactElement {
         autostartWindows: settings.autostartWindows,
         alwaysOnTop: settings.alwaysOnTop,
         theme: settings.theme,
+        toggleWindowShortcut: settings.toggleWindowShortcut,
         applyCeilingToExisting: prev.applyCeilingToExisting ?? true,
       }));
     }
@@ -543,6 +588,72 @@ export function SettingsPage(): ReactElement {
               </p>
             </div>
           </label>
+
+          <div className="space-y-2.5 border-t pt-3">
+            <div>
+              <p className="text-sm font-medium">
+                Phím tắt ẩn / mở nhanh cửa sổ (Global Shortcut)
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Hoạt động trên toàn Windows ngay cả khi app đang ẩn dưới System Tray. Bấm vào ô dưới rồi nhấn tổ hợp phím muốn đặt.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={form.toggleWindowShortcut}
+                readOnly
+                placeholder="Bấm vào đây rồi nhấn tổ hợp phím (VD: Ctrl+Shift+H)"
+                onKeyDown={(e) => {
+                  e.preventDefault();
+                  if (e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Escape') {
+                    setForm((prev) => ({ ...prev, toggleWindowShortcut: '' }));
+                    return;
+                  }
+                  const captured = formatKeyboardShortcutEvent(e);
+                  if (captured) {
+                    setForm((prev) => ({ ...prev, toggleWindowShortcut: captured }));
+                  }
+                }}
+                className="w-64 cursor-pointer font-mono text-xs"
+              />
+              {form.toggleWindowShortcut && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setForm((prev) => ({ ...prev, toggleWindowShortcut: '' }))
+                  }
+                >
+                  Xóa phím tắt
+                </Button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {SHORTCUT_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  type="button"
+                  size="sm"
+                  variant={
+                    form.toggleWindowShortcut === preset.value
+                      ? 'default'
+                      : 'outline'
+                  }
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      toggleWindowShortcut: preset.value,
+                    }))
+                  }
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          </div>
 
           <div className="space-y-1.5 border-t pt-3">
             <label className="block text-xs font-medium text-muted-foreground">

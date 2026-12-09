@@ -15,6 +15,7 @@ export interface DeviceLocalPreferences {
   autostartWindows: boolean;
   alwaysOnTop: boolean;
   theme: ThemeMode;
+  toggleWindowShortcut: string;
 }
 
 export interface CombinedDesktopSettings

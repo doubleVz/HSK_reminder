@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
 ```sql
 -- 6. Cài đặt đặc thù từng thiết bị (Windows khác iOS/Android)
 CREATE TABLE IF NOT EXISTS device_preferences (
-    key TEXT PRIMARY KEY,                   -- 'device_id', 'autostart_windows', 'always_on_top', 'theme', 'last_pulled_cursor'
+    key TEXT PRIMARY KEY,                   -- 'device_id', 'autostart_windows', 'always_on_top', 'theme', 'last_pulled_cursor', 'active_user_id', 'last_scheduler_trigger_key', 'toggle_window_shortcut'
     value TEXT NOT NULL
 );
 

@@ -885,3 +885,40 @@ export async function deleteVocabItem(vocabId: string): Promise<void> {
 
   await desktopStorageAdapter.executeBatch(statements);
 }
+
+export async function exportDeckVocabItems(deckId: string): Promise<VocabItem[]> {
+  const userId = await ensureReadyAndGetUserId();
+
+  const rows = await desktopStorageAdapter.query<VocabRow>(
+    `SELECT v.id, v.deck_id, d.name AS deck_name, v.hanzi, v.traditional,
+            v.pinyin, v.meaning_vi, v.example_cn, v.example_vi, v.hsk_level, v.image_data,
+            COALESCE(s.status, 'new') AS srs_status, COALESCE(s.lapses, 0) AS lapses,
+            v.updated_at
+     FROM vocabularies v
+     INNER JOIN decks d ON d.id = v.deck_id
+     LEFT JOIN srs_progress s ON s.vocab_id = v.id AND s.deleted_at IS NULL
+     WHERE v.deck_id = ?
+       AND v.user_id = ?
+       AND v.deleted_at IS NULL
+       AND d.deleted_at IS NULL
+     ORDER BY v.created_at ASC, v.hanzi ASC`,
+    [deckId, userId],
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    deckId: row.deck_id,
+    deckName: row.deck_name,
+    hanzi: row.hanzi,
+    traditional: row.traditional,
+    pinyin: row.pinyin,
+    meaningVi: row.meaning_vi,
+    exampleCn: row.example_cn,
+    exampleVi: row.example_vi,
+    hskLevel: row.hsk_level !== null ? Number(row.hsk_level) : null,
+    imageData: row.image_data ?? null,
+    srsStatus: row.srs_status as VocabSrsStatus,
+    lapses: Number(row.lapses),
+    updatedAt: row.updated_at,
+  }));
+}

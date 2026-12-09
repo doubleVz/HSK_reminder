@@ -5,7 +5,15 @@ import {
   type FormEvent,
   type ReactElement,
 } from 'react';
-import { ImagePlus, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  Download,
+  ImagePlus,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -19,13 +27,16 @@ import {
 import { Dialog } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
 import { buildDeckReviewRoute, ROUTES } from '@/shared/constants/routes';
+import { isTauriRuntime } from '@/shared/lib/tauri';
 import { processAndResizeVocabImage } from '@/shared/utils/imageProcessor';
 import {
   useDecksQuery,
   useVocabItemsQuery,
   useVocabMutations,
 } from '../hooks/useVocabManager';
-import type { VocabItem, VocabSrsStatus } from '../types/vocabImport.types';
+import { exportDeckVocabItems } from '../services/vocabRepository';
+import type { DeckItem, VocabItem, VocabSrsStatus } from '../types/vocabImport.types';
+import { exportDeckToXlsx } from '../utils/fileParsers';
 
 const STATUS_LABELS: Record<VocabSrsStatus, string> = {
   new: 'Chưa học',
@@ -72,6 +83,35 @@ export function DeckWordManagerTab(): ReactElement {
 
   const [editingForm, setEditingForm] = useState<WordFormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [exportingDeckId, setExportingDeckId] = useState<string | null>(null);
+  const [deckNotice, setDeckNotice] = useState<string | null>(null);
+
+  const handleExportDeckExcel = async (deck: DeckItem): Promise<void> => {
+    setDeckNotice(null);
+    if (!isTauriRuntime()) {
+      setDeckNotice('Xuất Excel bộ từ chỉ khả dụng trên ứng dụng desktop.');
+      return;
+    }
+
+    setExportingDeckId(deck.id);
+    try {
+      const deckItems = await exportDeckVocabItems(deck.id);
+      if (deckItems.length === 0) {
+        setDeckNotice(`Bộ "${deck.name}" chưa có từ vựng nào để xuất.`);
+        return;
+      }
+      exportDeckToXlsx(deck.name, deckItems);
+      setDeckNotice(
+        `Đã xuất ${deckItems.length} từ của bộ "${deck.name}" ra file Excel (.xlsx).`,
+      );
+    } catch (err: unknown) {
+      setDeckNotice(
+        err instanceof Error ? err.message : 'Không thể xuất file Excel.',
+      );
+    } finally {
+      setExportingDeckId(null);
+    }
+  };
 
   const openCreateWordDialog = (): void => {
     const defaultDeck = selectedDeckId || decks[0]?.id || '';
@@ -219,6 +259,18 @@ export function DeckWordManagerTab(): ReactElement {
 
                     <Button
                       size="sm"
+                      variant="outline"
+                      disabled={
+                        deck.vocabCount === 0 || exportingDeckId === deck.id
+                      }
+                      onClick={() => void handleExportDeckExcel(deck)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {exportingDeckId === deck.id ? 'Đang xuất...' : 'Xuất Excel'}
+                    </Button>
+
+                    <Button
+                      size="sm"
                       variant={deck.isActive ? 'default' : 'outline'}
                       onClick={() =>
                         void toggleDeckMutation.mutateAsync({
@@ -248,6 +300,11 @@ export function DeckWordManagerTab(): ReactElement {
                 </div>
               ))}
             </div>
+          )}
+          {deckNotice && (
+            <p className="mt-3 text-xs font-medium text-muted-foreground">
+              {deckNotice}
+            </p>
           )}
         </CardContent>
       </Card>

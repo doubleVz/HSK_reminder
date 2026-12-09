@@ -61,6 +61,25 @@ pub fn hide_to_tray(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+pub fn toggle_window_visibility(app: &AppHandle) -> AppResult<bool> {
+    let win = get_main_window(app)?;
+    let is_visible = win.is_visible().unwrap_or(false);
+    let is_minimized = win.is_minimized().unwrap_or(false);
+
+    if is_visible && !is_minimized {
+        if let Some(scheduler_state) = app.try_state::<SchedulerState>() {
+            let _ = scheduler_state.set_review_active(false);
+        }
+        hide_to_tray(app)?;
+        Ok(false)
+    } else {
+        win.unminimize()?;
+        win.show()?;
+        win.set_focus()?;
+        Ok(true)
+    }
+}
+
 pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != MAIN_WINDOW_LABEL {
         return;

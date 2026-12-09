@@ -7,13 +7,18 @@
 ## 1. Cơ chế kích hoạt theo khung giờ (Platform-Specific Triggers)
 
 ### 1.1. Trên Windows (Giai đoạn 1 — Triển khai ngay)
+* **Single-Instance Guard (`src-tauri/src/lib.rs`):**
+  * Sử dụng `tauri-plugin-single-instance` đảm bảo chỉ **duy nhất 1 tiến trình `hanzipop.exe`** được chạy tại một thời điểm (tránh chạy song song nhiều tiến trình dưới System Tray gây bật trùng nhiều cửa sổ popup). Nếu mở lại khi app đang chạy nền (không kèm `--minimized`), tiến trình mới sẽ tự thoát và đưa cửa sổ hiện có lên trước.
 * **System Tray (`src-tauri/src/core/tray.rs`):**
   * Khởi động cùng Windows với cờ `--minimized` (ẩn vào System Tray).
   * Nhấn nút `X` trên cửa sổ sẽ ẩn về System Tray (không tắt tiến trình).
   * Menu chuột phải Tray: `Ôn tập ngay bây giờ`, `Mở Dashboard`, `Tạm dừng nhắc nhở (1 giờ)`, `Cài đặt`, `Thoát ứng dụng`.
+* **Phím tắt ẩn / mở nhanh toàn cục (`tauri-plugin-global-shortcut`):**
+  * Mặc định `Ctrl+Shift+H` (cấu hình được trong Cài đặt, lưu ở `device_preferences.toggle_window_shortcut`).
+  * Bấm phím tắt ở bất kỳ đâu trên Windows để ẩn nhanh cửa sổ đang mở về Tray, hoặc mở lại & focus ngay cửa sổ đang ẩn.
 * **Background Scheduler (`src-tauri/src/features/scheduler/service.rs`):**
   * Chạy vòng lặp `tokio::spawn` kiểm tra mỗi **15 giây**.
-  * Kích hoạt khi: không bị pause/snooze + không có phiên ôn đang mở + thứ và `HH:MM` (Local Time) khớp `user_settings.schedule_times_json` + chưa trigger trong phút hiện tại + có từ đến hạn/từ mới cần học.
+  * Kích hoạt khi: không bị pause/snooze + không có phiên ôn đang mở + thứ và `HH:MM` (Local Time) khớp `user_settings.schedule_times_json` + chưa trigger trong phút hiện tại (kiểm tra cả RAM lẫn `last_scheduler_trigger_key` lưu trong SQLite `device_preferences`) + có từ đến hạn/từ mới cần học (bao gồm cả thẻ Từ và thẻ Ảnh).
   * **Auto-Popup:** Chuyển cửa sổ sang kích thước Focus (`560x640px`, giữa màn hình) -> `unminimize()` -> `show()` -> `set_always_on_top(device_pref.always_on_top)` -> `set_focus()` -> emit sự kiện `scheduler:trigger-review`.
 * **Auto-Close khi hoàn thành:**
   * Khi trả lời đúng 100% thẻ trong phiên -> Hiện màn chúc mừng ngắn **1.5 giây** -> kích hoạt `syncEngine.syncNow()` chạy ngầm -> gọi command `window_complete_review_and_hide` để tắt `always_on_top` và ẩn cửa sổ về System Tray.

@@ -66,6 +66,7 @@ export const DEFAULT_COMBINED_SETTINGS: CombinedDesktopSettings = {
   autostartWindows: true,
   alwaysOnTop: true,
   theme: 'system',
+  toggleWindowShortcut: 'Ctrl+Shift+H',
   updatedAt: new Date().toISOString(),
 };
 
@@ -92,7 +93,7 @@ export async function loadCombinedSettings(): Promise<CombinedDesktopSettings> {
   await desktopStorageAdapter.initializeSchema(UNIFIED_SCHEMA_STATEMENTS);
 
   const prefRows = await desktopStorageAdapter.query<PrefRow>(
-    "SELECT key, value FROM device_preferences WHERE key IN ('active_user_id', 'autostart_windows', 'always_on_top', 'theme')",
+    "SELECT key, value FROM device_preferences WHERE key IN ('active_user_id', 'autostart_windows', 'always_on_top', 'theme', 'toggle_window_shortcut')",
   );
   const prefMap = new Map(prefRows.map((r) => [r.key, r.value]));
   const userId = prefMap.get('active_user_id')?.trim() || 'local_guest';
@@ -100,6 +101,7 @@ export async function loadCombinedSettings(): Promise<CombinedDesktopSettings> {
   const autostartRaw = prefMap.get('autostart_windows');
   const alwaysOnTopRaw = prefMap.get('always_on_top');
   const themeRaw = prefMap.get('theme');
+  const shortcutRaw = prefMap.get('toggle_window_shortcut');
 
   const autostartWindows = autostartRaw ? autostartRaw !== '0' && autostartRaw !== 'false' : true;
   const alwaysOnTop = alwaysOnTopRaw ? alwaysOnTopRaw !== '0' && alwaysOnTopRaw !== 'false' : true;
@@ -107,6 +109,8 @@ export async function loadCombinedSettings(): Promise<CombinedDesktopSettings> {
     themeRaw === 'light' || themeRaw === 'dark' || themeRaw === 'system'
       ? themeRaw
       : 'system';
+  const toggleWindowShortcut =
+    shortcutRaw !== undefined ? shortcutRaw : DEFAULT_COMBINED_SETTINGS.toggleWindowShortcut;
 
   const rows = await desktopStorageAdapter.query<UserSettingsRow>(
     `SELECT schedule_times_json, schedule_days_json, words_per_session,
@@ -123,6 +127,7 @@ export async function loadCombinedSettings(): Promise<CombinedDesktopSettings> {
       autostartWindows,
       alwaysOnTop,
       theme,
+      toggleWindowShortcut,
     };
   }
 
@@ -147,6 +152,7 @@ export async function loadCombinedSettings(): Promise<CombinedDesktopSettings> {
     autostartWindows,
     alwaysOnTop,
     theme,
+    toggleWindowShortcut,
     updatedAt: row.updated_at,
   };
 }
@@ -243,6 +249,11 @@ export async function saveCombinedSettings(
       sql: `INSERT INTO device_preferences (key, value) VALUES ('theme', ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       params: [payload.theme],
+    },
+    {
+      sql: `INSERT INTO device_preferences (key, value) VALUES ('toggle_window_shortcut', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      params: [payload.toggleWindowShortcut.trim()],
     },
   ];
 
@@ -344,6 +355,11 @@ export async function saveCombinedSettings(
     }
   }
 
+  const cleanShortcut = payload.toggleWindowShortcut.trim();
+  await invokeCommand<void>('settings_apply_global_shortcut', {
+    shortcut: cleanShortcut,
+  });
+
   await desktopStorageAdapter.executeBatch(statements);
   await invokeCommand<void>('settings_apply_autostart', {
     enabled: payload.autostartWindows,
@@ -361,6 +377,7 @@ export async function saveCombinedSettings(
     autostartWindows: payload.autostartWindows,
     alwaysOnTop: payload.alwaysOnTop,
     theme: payload.theme,
+    toggleWindowShortcut: cleanShortcut,
     updatedAt: nowIso,
     adjustedSrsCount,
   };
